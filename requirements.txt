@@ -1,4 +1,4 @@
-pymumble_py3
+# pymumble_py3  # only for VOICE_BACKEND=mumble
 requests
 numpy
 python-dotenv

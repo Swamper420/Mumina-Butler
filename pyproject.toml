@@ -1,14 +1,10 @@
 [project]
-name = "mumble-butler"
+name = "mumina-butler"
 version = "0.1.0"
-description = "A voice-activated AI butler for Mumble"
+description = "A voice-activated AI butler for Mumina (and Mumble)"
 readme = "README.md"
 requires-python = ">=3.11,<3.12"
 dependencies = [
-    # Not on PyPI as a working release (1.3+ sdists are broken: setup.py
-    # reads a requirements.txt missing from the sdist). Track git main
-    # instead; uv.lock pins the exact commit.
-    "pymumble @ git+https://github.com/azlux/pymumble.git",
     "requests",
     # tflite-runtime 2.14 (via openwakeword) was built against numpy 1.x and
     # fails to import under numpy 2 ("_ARRAY_API not found"). Keep numpy 1.x.
@@ -16,6 +12,15 @@ dependencies = [
     "python-dotenv",
     "openwakeword",
     "onnxruntime",
+]
+
+[project.optional-dependencies]
+# Only for VOICE_BACKEND=mumble. Mumina needs no Python client library: the Butler drives
+# Mumina's `mumina-bot-bridge` binary instead.
+mumble = [
+    # Not on PyPI as a working release (1.3+ sdists are broken: setup.py
+    # reads a requirements.txt missing from the sdist). Track git main instead.
+    "pymumble @ git+https://github.com/azlux/pymumble.git",
 ]
 
 [dependency-groups]

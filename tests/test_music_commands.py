@@ -5,7 +5,7 @@ import importlib.util
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from handlers.text import TextHandler
 from handlers.voice import VoiceHandler
@@ -82,6 +82,7 @@ class _FakeUsers(dict):
 
 
 class MusicCommandForwardingTests(unittest.TestCase):
+    @patch("config.MUSIC_BOT", "botamusique")
     def test_bot_methods_forward_botamusique_commands(self):
         bot_module = _load_bot_module()
         madness_bot = bot_module.MadnessBot.__new__(bot_module.MadnessBot)
@@ -95,6 +96,25 @@ class MusicCommandForwardingTests(unittest.TestCase):
         self.assertEqual(madness_bot.request_queue(), "!queue")
         self.assertEqual(madness_bot.radio("lofi radio"), "!radio lofi radio")
         self.assertEqual(sent, ["!yplay lofi mix", "!file local track", "!play", "!np", "!queue", "!radio lofi radio"])
+
+    @patch("config.MUSIC_BOT", "mumina")
+    def test_bot_methods_translate_to_mumina_music_bot(self):
+        bot_module = _load_bot_module()
+        madness_bot = bot_module.MadnessBot.__new__(bot_module.MadnessBot)
+        sent = []
+        madness_bot.send_chat = sent.append
+
+        self.assertEqual(madness_bot.play("lofi mix"), "!yplay lofi mix")
+        self.assertEqual(madness_bot.play("https://youtu.be/abc"), "!url https://youtu.be/abc")
+        self.assertEqual(madness_bot.play_file("local track"), "!local local track")
+        self.assertEqual(madness_bot.resume_music(), "!play")
+        self.assertEqual(madness_bot.repeat_music(3), "!repeat one")
+        self.assertEqual(madness_bot.repeat_music(0), "!repeat off")
+        self.assertEqual(madness_bot.set_mode("random"), "!shuffle")
+        self.assertEqual(madness_bot.set_volume(150), "!volume 100")
+        # No radio directory in mumina-music-bot: the user is told instead.
+        self.assertIsNone(madness_bot.radio("lofi radio"))
+        self.assertIn("no equivalent", sent[-1])
 
     def test_text_handler_forwards_status_commands(self):
         bot = MagicMock()

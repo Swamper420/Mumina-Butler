@@ -38,6 +38,7 @@ class TestSaysaveCommand(unittest.TestCase):
 
 
 class TestSaysaveBotLogic(unittest.IsolatedAsyncioTestCase):
+    @patch("config.VOICE_BACKEND", "mumble")
     @patch("asyncio.create_subprocess_exec")
     @patch("os.makedirs")
     async def test_async_saysave_success(self, mock_makedirs, mock_create_subprocess):
@@ -80,6 +81,39 @@ class TestSaysaveBotLogic(unittest.IsolatedAsyncioTestCase):
             bot.send_chat.assert_called_once()
             self.assertIn("Voiceline saved to", bot.send_chat.call_args[0][0])
             self.assertIn(".m4a", bot.send_chat.call_args[0][0])
+
+    @patch("config.VOICE_BACKEND", "mumina")
+    @patch("asyncio.create_subprocess_exec")
+    @patch("os.makedirs")
+    async def test_async_saysave_uploads_to_mumina_chat(self, mock_makedirs, mock_create_subprocess):
+        from bot import MadnessBot
+        with patch.object(MadnessBot, "__init__", lambda self: None):
+            bot = MadnessBot()
+            bot.loop = asyncio.get_event_loop()
+            bot.executor = None
+            bot.logger = MagicMock()
+            bot.voice = MagicMock()
+            bot.voice.generate_pcm = MagicMock(return_value=b"fake_pcm_data")
+            bot.send_chat = MagicMock()
+            bot.say_async = MagicMock()
+            bot.mumble = MagicMock()
+            bot.mumble.users.myself = {"channel_id": 3}
+            bot.my_channel_id = 1  # stale: the bot just moved to channel 3
+
+            mock_proc = AsyncMock()
+            mock_proc.communicate.return_value = (None, None)
+            mock_proc.returncode = 0
+            mock_create_subprocess.return_value = mock_proc
+
+            await bot._async_saysave("Hello World", "Tester")
+
+            # Mumina stores attachments: the voiceline is uploaded into chat, not just saved.
+            bot.mumble.send_file.assert_called_once()
+            args, kwargs = bot.mumble.send_file.call_args
+            self.assertTrue(args[0].endswith(".m4a"))
+            self.assertIn("Hello World", kwargs["caption"])
+            self.assertEqual(kwargs["channel_id"], 3)
+            bot.send_chat.assert_not_called()
 
     @patch("asyncio.create_subprocess_exec")
     @patch("os.makedirs")

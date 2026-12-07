@@ -1,3 +1,7 @@
 __pycache__/
 *.pyc
 .venv/
+
+# Mumina bot identity (Ed25519 private key) and pinned server certificates
+data/mumina/
+chime.raw

@@ -1,5 +1,7 @@
+import sys
+
 from bot import MadnessBot
 
 if __name__ == "__main__":
     bot = MadnessBot()
-    bot.run()
+    sys.exit(bot.run() or 0)

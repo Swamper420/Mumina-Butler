@@ -1,6 +1,29 @@
-# Mumble Butler 🎩
+# Mumina Butler 🎩
 
-A voice-activated AI butler for Mumble. Listens for a wake word, transcribes speech, processes requests with a local LLM, speaks back via TTS, and controls music — all on your own hardware.
+A voice-activated AI butler for [Mumina](https://github.com/Swamper420/Mumina). It listens for a
+wake word, transcribes speech, answers with a local LLM, speaks back via TTS, and controls music,
+all on your own hardware.
+
+This is a fork of [Mumble-Butler](https://github.com/Swamper420/Mumble-Butler). It runs on Mumina
+by default and can still run on Mumble (`VOICE_BACKEND=mumble`).
+
+## How it connects to Mumina
+
+Mumina uses QUIC with Ed25519 bot identities, TOFU certificate pinning and Opus voice. The Butler
+does not reimplement that in Python. It starts Mumina's `mumina-bot-bridge` helper, which ships in
+the Mumina bot release tarball, and exchanges JSON lines with it over stdin/stdout. The protocol is
+documented in Mumina's `docs/BOTS.md` §5. `modules/mumina_link.py` wraps the helper in the same
+small API pymumble offered, so the rest of the bot works the same on either server.
+
+On Mumina, the Butler:
+- shows up with a **BOT** badge, and its voice/chat identity is a stable Ed25519 key in
+  `data/mumina/identity.key`;
+- ignores audio from other bots (`IGNORE_BOT_AUDIO=True`), so it never transcribes the music
+  bot's songs;
+- sends plain-text chat (Mumble's HTML replies are converted automatically);
+- uploads `?saysave` voicelines as chat attachments that everyone can play in the desktop client;
+- drives [`mumina-music-bot`](https://github.com/Swamper420/Mumina/blob/main/docs/BOTS.md)
+  instead of botamusique (see [Music Integration](#music-integration)).
 
 ## Features
 
@@ -16,13 +39,34 @@ A voice-activated AI butler for Mumble. Listens for a wake word, transcribes spe
 | ⏰ **Reminders** | Natural language spoken reminders (`remind me in 10 minutes about standup`) |
 | 🌐 **Web Search** | Live DuckDuckGo web search integration to answer questions with real-time up-to-date internet info |
 
-## Quick Start
+## Quick Start (Mumina)
+
+```bash
+# 1. Get mumina-bot-bridge (and optionally mumina-music-bot) from the Mumina
+#    bot release tarball, mumina-bot-linux-x86_64.tar.gz, or build it:
+#    cargo build --release -p mumina-bot --bin mumina-bot-bridge
+# 2. Install the Butler (Python 3.11, see below) and configure it
+uv sync
+cp .env.example .env   # set MUMINA_SERVER (invite URI), MUMINA_PASSWORD, MUMINA_BRIDGE_PATH
+# 3. Allow bots on the server: allow_bots = true in mumina-server.toml (the default)
+# 4. Run
+uv run python main.py
+```
+
+The first connection needs the server certificate: use the invite URI
+(`mumina://host:7474#sha256:...`) as `MUMINA_SERVER`, set `MUMINA_FINGERPRINT`, or set
+`MUMINA_TRUST_ON_FIRST_USE=True` once. The pin is saved to `data/mumina/known_servers.txt`. If the
+certificate, password or channel is wrong, the Butler exits with code 2 instead of retrying
+forever.
+
+## Quick Start (Mumble)
 
 ```bash
 # 1. Install (requires uv: https://docs.astral.sh/uv/ — Python 3.11 is pinned
 #    in .python-version because openwakeword's tflite-runtime dependency has
 #    no wheels for Python 3.12+)
-uv sync                          # creates .venv and installs dependencies
+uv sync --extra mumble           # creates .venv and installs dependencies + pymumble
+# set VOICE_BACKEND=mumble in .env
 
 # also needed: ffmpeg, a running Mumble server
 
@@ -41,6 +85,7 @@ uv run python main.py
 
 ```
 main.py → MadnessBot (bot.py)
+├── MuminaConnection — Mumina via mumina-bot-bridge (or pymumble.Mumble on Mumble)
 ├── Brain         — LLM inference, memory, music recommendations
 ├── Ear           — External STT REST API client
 ├── Voice         — External OpenAI-compatible TTS API
@@ -101,14 +146,28 @@ All settings via `.env` or environment variables. See [config.py](config.py) for
 
 | Variable | Default | Description |
 |---|---|---|
-| **Connection** | | |
+| **Backend** | | |
+| `VOICE_BACKEND` | `mumina` | `mumina` or `mumble` |
+| `MUSIC_BOT` | `mumina` (`botamusique` on Mumble) | Which music bot's chat commands to send |
+| `IGNORE_BOT_AUDIO` | `True` | Never transcribe audio from users flagged as bots (Mumina) |
+| **Connection (both)** — `MUMINA_*` wins, `MUMBLE_*` is the fallback | | |
+| `MUMINA_BOT_USERNAME` / `MUMBLE_BOT_USERNAME` | `Obama` | Bot display name |
+| `MUMINA_TARGET_CHANNEL` / `MUMBLE_TARGET_CHANNEL` | `General` | Channel to join |
+| `MUMINA_IGNORED_USERS` / `MUMBLE_IGNORED_USERS` | `YoMusicBot,MusicBot` | Comma-separated ignore list |
+| `MUMINA_RECONNECT_DELAY` / `MUMBLE_RECONNECT_DELAY` | `5` | Reconnect delay (seconds) |
+| **Mumina** | | |
+| `MUMINA_SERVER` | `127.0.0.1:7474` | `host:port` or invite URI `mumina://host:7474#sha256:...` |
+| `MUMINA_PASSWORD` | (`MUMBLE_PASSWORD`) | Server password (passed to the bridge via its environment, never argv) |
+| `MUMINA_FINGERPRINT` | | Expected certificate fingerprint `sha256:...` |
+| `MUMINA_TRUST_ON_FIRST_USE` | `False` | Pin an unknown certificate on first connect |
+| `MUMINA_BRIDGE_PATH` | `mumina-bot-bridge` | Path to the bridge binary |
+| `MUMINA_DATA_DIR` | `data/mumina` | Bot identity key + pinned servers |
+| `MUMINA_BITRATE_KBPS` | `64` | Opus bitrate of the Butler's voice (16–128) |
+| **Mumble** | | |
 | `MUMBLE_SERVER_IP` | `127.0.0.1` | Mumble server address |
 | `MUMBLE_SERVER_PORT` | `64738` | Server port |
-| `MUMBLE_BOT_USERNAME` | `Obama` | Bot display name |
 | `MUMBLE_PASSWORD` | | Server password |
-| `MUMBLE_TARGET_CHANNEL` | `General` | Channel to join |
-| `MUMBLE_IGNORED_USERS` | `YoMusicBot` | Comma-separated ignore list |
-| `MUMBLE_RECONNECT_DELAY` | `5` | Reconnect delay (seconds) |
+| `MUMBLE_BANDWIDTH` | `64000` | Outgoing audio bandwidth (bps) |
 | **LLM** | | |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama API endpoint address |
 | `OLLAMA_MODEL` | `gemma4-e2b` | Ollama model name (`lfm3`, `qwen3:8b`, `deepseek-r1:8b`, …) |
@@ -162,7 +221,21 @@ All settings via `.env` or environment variables. See [config.py](config.py) for
 
 ## Music Integration
 
-Requires [botamusique](https://github.com/azlux/botamusique) running in the same Mumble channel. The bot sends botamusique chat commands (`!yplay`, `!stop`, `!skip`, `!volume`, etc.) to control playback.
+On **Mumina**, run `mumina-music-bot` in the same channel. The Butler sends it chat commands. Most
+botamusique commands are the same; the rest are translated (`modules/mumina_music.py`):
+
+| Butler action | botamusique | mumina-music-bot |
+|---|---|---|
+| play a search / a URL | `!yplay q` | `!yplay q` / `!url <url>` |
+| pause / resume / stop / skip / clear | `!pause` `!play` `!stop` `!skip` `!clear` | same |
+| volume / now playing / queue | `!volume n` `!np` `!queue` | same |
+| local file | `!file name` | `!local name` (its song cache) |
+| repeat *n* times | `!repeat n` | `!repeat one` (`!repeat off` for 0) |
+| mode one-shot / repeat / random | `!mode …` | `!repeat off` / `!repeat all` / `!shuffle` |
+| radio | `!radio name` | `!url <stream url>` only; named stations and `autoplay` mode are unsupported, and the Butler says so in chat |
+
+On **Mumble**, run [botamusique](https://github.com/azlux/botamusique) in the same channel
+(`MUSIC_BOT=botamusique`, the default there).
 
 ## Tests
 

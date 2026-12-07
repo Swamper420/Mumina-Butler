@@ -5,15 +5,58 @@ try:
 except ImportError:
     pass
 
-# --- CONNECTION ---
+def _env(*names, default=""):
+    """First non-empty variable among `names` (e.g. MUMINA_* before the legacy MUMBLE_*)."""
+    for name in names:
+        value = os.getenv(name)
+        if value is not None and value.strip() != "":
+            return value.strip()
+    return default
+
+
+# --- BACKEND ---
+# "mumina" (default): a Mumina server, through Mumina's `mumina-bot-bridge` helper binary.
+# "mumble": the original Mumble connection through pymumble (`uv sync --extra mumble`).
+VOICE_BACKEND = _env("VOICE_BACKEND", default="mumina").lower()
+if VOICE_BACKEND not in ("mumina", "mumble"):
+    raise ValueError(f"VOICE_BACKEND must be 'mumina' or 'mumble', not '{VOICE_BACKEND}'")
+
+# --- CONNECTION (shared) ---
+BOT_USERNAME = _env("MUMINA_BOT_USERNAME", "MUMBLE_BOT_USERNAME", default="Obama")
+TARGET_CHANNEL = _env("MUMINA_TARGET_CHANNEL", "MUMBLE_TARGET_CHANNEL", default="General")
+IGNORED_USERS = [
+    u.strip()
+    for u in _env("MUMINA_IGNORED_USERS", "MUMBLE_IGNORED_USERS", default="YoMusicBot,MusicBot").split(",")
+    if u.strip()
+]
+RECONNECT_DELAY = int(_env("MUMINA_RECONNECT_DELAY", "MUMBLE_RECONNECT_DELAY", default="5"))
+# Never transcribe audio from bots (Mumina flags them; e.g. the music bot's songs).
+IGNORE_BOT_AUDIO = _env("IGNORE_BOT_AUDIO", default="True").lower() == "true"
+
+# --- MUMINA CONNECTION ---
+# host[:port] or a full invite URI (mumina://host:port#sha256:...), which also pins the certificate.
+MUMINA_SERVER = _env("MUMINA_SERVER", default="127.0.0.1:7474")
+MUMINA_PASSWORD = _env("MUMINA_PASSWORD", "MUMBLE_PASSWORD")
+# Server certificate fingerprint (sha256:...), as shown by the server at startup.
+MUMINA_FINGERPRINT = _env("MUMINA_FINGERPRINT")
+# Pin an unknown server certificate on first connect (SSH-style) instead of refusing.
+MUMINA_TRUST_ON_FIRST_USE = _env("MUMINA_TRUST_ON_FIRST_USE", default="False").lower() == "true"
+MUMINA_BRIDGE_PATH = _env("MUMINA_BRIDGE_PATH", default="mumina-bot-bridge")
+# Holds the bot's Ed25519 identity (identity.key) and pinned servers (known_servers.txt).
+MUMINA_DATA_DIR = _env("MUMINA_DATA_DIR", default="data/mumina")
+MUMINA_BITRATE_KBPS = int(_env("MUMINA_BITRATE_KBPS", default="64"))
+
+# --- MUMBLE CONNECTION (VOICE_BACKEND=mumble) ---
 SERVER_IP = os.getenv("MUMBLE_SERVER_IP", "127.0.0.1")
 SERVER_PORT = int(os.getenv("MUMBLE_SERVER_PORT", "64738"))
-BOT_USERNAME = os.getenv("MUMBLE_BOT_USERNAME", "Obama")
 PASSWORD = os.getenv("MUMBLE_PASSWORD", "")
-TARGET_CHANNEL = os.getenv("MUMBLE_TARGET_CHANNEL", "General")
 MUMBLE_BANDWIDTH = int(os.getenv("MUMBLE_BANDWIDTH", "64000"))
-IGNORED_USERS = os.getenv("MUMBLE_IGNORED_USERS", "YoMusicBot").split(",")
-RECONNECT_DELAY = int(os.getenv("MUMBLE_RECONNECT_DELAY", "5"))
+
+# --- MUSIC BOT ---
+# "mumina": Mumina's mumina-music-bot. "botamusique": botamusique on Mumble.
+MUSIC_BOT = _env(
+    "MUSIC_BOT", default="mumina" if VOICE_BACKEND == "mumina" else "botamusique"
+).lower()
 
 # --- PATHS ---
 CHIME_FILE = os.getenv("CHIME_FILE", "chime.wav")

@@ -13,7 +13,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 WHITESPACE_RE = re.compile(r'\s+')
 
-import pymumble_py3 as pymumble
 import config
 
 # Utilities
@@ -25,6 +24,8 @@ from modules.ears import Ear
 from modules.voice import Voice
 from modules.audio_manager import AudioManager
 from modules.wakeword import WakewordDetector
+from modules.mumina_link import MuminaConnection, MuminaFatalError
+from modules.mumina_music import to_mumina_music_command
 
 # Logic Handlers
 from handlers.text import TextHandler
@@ -68,6 +69,7 @@ class MadnessBot:
         self.mumble = None
         self.my_channel_id = None
         self.running = True
+        self.exit_code = 0
 
         self.start_time = time.time()
 
@@ -316,14 +318,32 @@ class MadnessBot:
                 self.logger.error(f"Error playing action confirmation '{category}': {e}")
 
     def setup_mumble(self):
-        """Initializes Mumble connection and callbacks."""
-        self.logger.info(f"🔌 Connecting to {config.SERVER_IP}...")
-        self.mumble = pymumble.Mumble(
-            config.SERVER_IP,
-            config.BOT_USERNAME,
-            password=config.PASSWORD,
-            port=config.SERVER_PORT
-        )
+        """Creates the voice server connection (Mumina or Mumble) and registers callbacks.
+
+        Both backends expose the same pymumble-style API, so everything else is shared.
+        """
+        if config.VOICE_BACKEND == "mumina":
+            self.mumble = MuminaConnection(
+                config.MUMINA_SERVER,
+                config.BOT_USERNAME,
+                password=config.MUMINA_PASSWORD,
+                bridge_path=config.MUMINA_BRIDGE_PATH,
+                data_dir=config.MUMINA_DATA_DIR,
+                fingerprint=config.MUMINA_FINGERPRINT or None,
+                trust_on_first_use=config.MUMINA_TRUST_ON_FIRST_USE,
+                bitrate_kbps=config.MUMINA_BITRATE_KBPS,
+                logger=self.logger,
+            )
+        else:
+            import pymumble_py3 as pymumble  # optional: `uv sync --extra mumble`
+
+            self.logger.info(f"🔌 Connecting to {config.SERVER_IP}...")
+            self.mumble = pymumble.Mumble(
+                config.SERVER_IP,
+                config.BOT_USERNAME,
+                password=config.PASSWORD,
+                port=config.SERVER_PORT
+            )
 
         # Callbacks
         self.mumble.callbacks.set_callback("user_updated", self.on_user_updated)
@@ -345,11 +365,13 @@ class MadnessBot:
                 self.mumble.is_ready()
 
                 # Clamp outgoing audio bandwidth to prevent oversized Opus frames
-                bandwidth = getattr(config, "MUMBLE_BANDWIDTH", 64000)
-                try:
-                    self.mumble.set_bandwidth(bandwidth)
-                except Exception as e:
-                    self.logger.warning(f"Could not set bandwidth: {e}")
+                # (Mumina takes MUMINA_BITRATE_KBPS when connecting instead).
+                if config.VOICE_BACKEND == "mumble":
+                    bandwidth = getattr(config, "MUMBLE_BANDWIDTH", 64000)
+                    try:
+                        self.mumble.set_bandwidth(bandwidth)
+                    except Exception as e:
+                        self.logger.warning(f"Could not set bandwidth: {e}")
 
                 channel = self.mumble.channels.find_by_name(config.TARGET_CHANNEL)
                 if channel:
@@ -370,6 +392,11 @@ class MadnessBot:
                 if self.running:
                     self.logger.warning("⚠️ Disconnected from server.")
 
+            except MuminaFatalError as e:
+                # Certificate pin, password, protocol or install problem: retrying cannot help.
+                self.logger.error(f"❌ Cannot connect to Mumina: {e}")
+                self.running = False
+                self.exit_code = 2
             except Exception as e:
                 if self.running:
                     self.logger.error(f"⚠️ Connection error: {e}")
@@ -384,6 +411,7 @@ class MadnessBot:
                 # Clear audio buffers on reconnect to prevent stale processing
                 with self.audio_manager.lock:
                     self.audio_manager.user_streams.clear()
+        return self.exit_code
 
     def shutdown(self):
         self.logger.info("Shutting down...")
@@ -453,7 +481,8 @@ class MadnessBot:
         while True:
             if self.mumble and self.mumble.users:
                 active_users = [u['name'] for u in self.mumble.users.values()
-                                if u['name'] not in config.IGNORED_USERS and u['name'] != config.BOT_USERNAME]
+                                if u['name'] not in config.IGNORED_USERS and u['name'] != config.BOT_USERNAME
+                                and not u.get('is_bot')]
 
                 if active_users:
                     one_minute_ago = time.time() - 60
@@ -575,7 +604,11 @@ class MadnessBot:
             )
             await proc.communicate(input=pcm_data)
 
-            if proc.returncode == 0:
+            if proc.returncode == 0 and config.VOICE_BACKEND == "mumina":
+                # Mumina stores attachments: post the voiceline itself, playable in chat.
+                self.mumble.send_file(output_path, caption=f"🗣️ {cleaned[:200]}",
+                                      channel_id=self.current_channel_id())
+            elif proc.returncode == 0:
                 self.send_chat(
                     f"🗣️ Voiceline saved to <b>data/saysaves/{filename}</b><br/>"
                     f"Path: <code>{abs_path}</code>"
@@ -671,14 +704,33 @@ class MadnessBot:
             try: clear_buffer()
             except: pass
 
+    def current_channel_id(self):
+        """The bot's channel right now. `my_channel_id` is only refreshed once a second by the
+        main loop, so a reply right after a channel move would otherwise go to the old channel."""
+        try:
+            me = self.mumble.users.myself if self.mumble else None
+            if me and me.get('channel_id') is not None:
+                self.my_channel_id = me['channel_id']
+        except Exception:
+            pass
+        return self.my_channel_id
+
     def send_chat(self, text):
-        if self.mumble and self.my_channel_id is not None:
-            try: self.mumble.channels[self.my_channel_id].send_text_message(text)
+        channel_id = self.current_channel_id()
+        if self.mumble and channel_id is not None:
+            try: self.mumble.channels[channel_id].send_text_message(text)
             except: pass
 
     def _send_music_command(self, command_key, argument=""):
-        command = config.MUMBLE_COMMANDS[command_key]
-        payload = command if not argument else f"{command} {argument}"
+        if config.MUSIC_BOT == "mumina":
+            payload = to_mumina_music_command(command_key, argument)
+            if payload is None:
+                what = config.MUMBLE_COMMANDS[command_key]
+                self.send_chat(f"The Mumina music bot has no equivalent of {what} {argument}".strip() + ".")
+                return None
+        else:
+            command = config.MUMBLE_COMMANDS[command_key]
+            payload = command if not argument else f"{command} {argument}"
         self.send_chat(payload)
         return payload
 
@@ -699,6 +751,7 @@ class MadnessBot:
     def on_sound_received(self, user, sound_chunk):
         if not self.listening_enabled or not user: return
         if user['name'] in config.IGNORED_USERS: return
+        if config.IGNORE_BOT_AUDIO and user.get('is_bot'): return
         self.audio_manager.add_audio(user['name'], sound_chunk.pcm)
 
     def on_user_updated(self, user, mods):
@@ -706,7 +759,7 @@ class MadnessBot:
         name = user['name']
         if name == config.BOT_USERNAME or name in config.IGNORED_USERS: return
         new_ch = mods['channel_id']
-        if new_ch == self.my_channel_id:
+        if new_ch == self.current_channel_id():
              self.say_async(f"Tervetuloa {name}", user=name)
 
     def get_status(self):
@@ -717,7 +770,7 @@ class MadnessBot:
         uptime_str = f"{hours}h {minutes}m {seconds}s"
 
         status = {
-            "Mumble": "Connected" if self.mumble and self.mumble.is_alive() else "Disconnected",
+            config.VOICE_BACKEND.capitalize(): "Connected" if self.mumble and self.mumble.is_alive() else "Disconnected",
             "Uptime": uptime_str,
             "LLM": "Online" if self.brain.llm else "Offline",
             "STT": "Ready" if self.ear else "Error",
