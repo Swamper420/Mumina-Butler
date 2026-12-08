@@ -1,0 +1,18 @@
+[Unit]
+Description=Mumina Butler Voice AI Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kone
+Group=kone
+WorkingDirectory=/home/kone/mumina-butler
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/kone/mumina-butler/.venv/bin/python main.py
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=2
+
+[Install]
+WantedBy=multi-user.target
