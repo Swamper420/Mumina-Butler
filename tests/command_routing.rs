@@ -228,12 +228,16 @@ async fn voice_tier1_bilingual_commands() {
     assert!(voice::handle(b, "alice", "Obama, volume 30.").await);
     assert!(bot.wait_chat("!volume 30").await);
     assert!(voice::handle(b, "alice", "obama hiljemmalle").await);
-    assert!(bot.wait_chat("!volume 15").await);
+    assert!(bot.wait_chat("!volume 25").await);
     assert!(voice::handle(b, "alice", "Obama soita hotel california").await);
     assert!(bot.wait_chat("!yplay hotel california").await);
     assert!(bot.wait_spoken("Jonossa: Eagles - Hotel California").await);
     assert!(voice::handle(b, "alice", "obama seuraava").await);
     assert!(bot.wait_chat("!skip").await);
+    assert!(voice::handle(b, "alice", "obama fast forward 30 seconds").await);
+    assert!(bot.wait_chat("!seek +30").await);
+    assert!(voice::handle(b, "alice", "obama seek to 1:30").await);
+    assert!(bot.wait_chat("!seek 1:30").await);
     assert!(voice::handle(b, "alice", "obama play something chill").await);
     assert!(
         bot.transport
@@ -274,7 +278,8 @@ async fn voice_tier1_bilingual_commands() {
 async fn voice_tier2_recovers_misheard_and_natural_commands() {
     let bot = start_bot(llm(&[
         Some(r#"{"intent":"volume","volume":15,"confidence":0.92}"#),
-        Some(r#"{"intent":"volume_delta","delta":-15,"confidence":0.9}"#),
+        Some(r#"{"intent":"volume_delta","delta":-5,"confidence":0.9}"#),
+        Some(r#"{"intent":"seek","delta_seconds":-20,"confidence":0.9}"#),
         Some(r#"{"intent":"remind","seconds":1800,"message":"stretch","confidence":0.95}"#),
     ]))
     .await;
@@ -289,14 +294,16 @@ async fn voice_tier2_recovers_misheard_and_natural_commands() {
     }
     bot.butler.state.set_last_volume(50);
     assert!(voice::handle(b, "alice", "obama a bit quieter").await);
-    assert!(bot.wait_chat("!volume 35").await);
-    assert_eq!(bot.butler.state.last_volume(), 35);
+    assert!(bot.wait_chat("!volume 45").await);
+    assert_eq!(bot.butler.state.last_volume(), 45);
+    assert!(voice::handle(b, "alice", "obama go back twenty seconds").await);
+    assert!(bot.wait_chat("!seek -20").await);
     assert!(voice::handle(b, "alice", "obama remind me in half an hour to stretch").await);
     assert!(
         bot.wait_spoken("Muistutan sinua 30 minuutin kuluttua.")
             .await
     );
-    assert_eq!(bot.llm.request_count(), 3);
+    assert_eq!(bot.llm.request_count(), 4);
     bot.stop().await.unwrap();
 }
 

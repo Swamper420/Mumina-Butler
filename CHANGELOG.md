@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.2] - 2026-12-11
+
+### Added
+- **Seek command**: Added `seek` voice commands (Tier 1 bilingual EN/FI like `"fast forward 30 seconds"`, `"rewind"`, `"seek to 1:30"`, `"kelaa 10 sekuntia taaksepäin"`, plus Tier 2 LLM recovery) and `?seek <1:30|+15|-10>` chat command targeting `mumina-music-bot`'s `!seek`.
+
+### Changed
+- **Volume step**: Reduced relative voice volume adjustment step (`VOLUME_STEP`) from `15` to `5` (`±15` for `"much"`/`"paljon"`).
+
+### Fixed
+- **Topicless voice reminders**: Spoken reminders without a topic (e.g. `"remind me in 20 minutes"`, `"muistuta minua 20 minuutin kuluttua"`) now schedule directly in Tier 1 with `"time is up"` / `"aika on täysi"`.
+- **Repeat negation/off**: Phrases like `"don't repeat"`, `"älä toista"`, `"remove repeat"`, `"poista toisto"`, and `"repeat off"` now map to `!repeat off` instead of `!repeat one`.
+
 ## [0.1.1] - 2026-12-11
 
 ### Fixed

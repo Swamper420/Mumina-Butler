@@ -126,6 +126,10 @@ async fn execute(butler: &Arc<Butler>, user: &str, content: &str, intent: VoiceI
             speech.confirm("SKIP", None);
             butler.music(MusicCommand::Skip).await;
         }
+        VoiceIntent::Seek(target) => {
+            speech.confirm("SEEK", None);
+            butler.music(MusicCommand::Seek(target)).await;
+        }
         VoiceIntent::PlayFile(name) => {
             speech.confirm("FILE", None);
             butler.music(MusicCommand::Local(name)).await;

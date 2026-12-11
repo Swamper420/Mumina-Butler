@@ -118,7 +118,7 @@ utterance is answered as conversation.
 | `?play <query\|url>` | Queue a track (moods and genres go to the DJ) |
 | `?recommend [vibe] [2-5]` · `?surprise` | DJ picks |
 | `?history` · `?dislike` | Recently played · skip and never recommend the current track again |
-| `?stop` `?pause` `?resume` `?skip` `?clear` `?queue` `?now` | Playback |
+| `?stop` `?pause` `?resume` `?skip` `?seek <1:30\|+15\|-10>` `?clear` `?queue` `?now` | Playback |
 | `?volume <0-100>` · `?repeat <n>` · `?mode <one-shot\|repeat\|random>` | Playback settings |
 
 ## Music

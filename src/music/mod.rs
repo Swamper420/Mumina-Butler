@@ -44,6 +44,28 @@ impl RepeatMode {
     }
 }
 
+/// Target position or offset for `mumina-music-bot`'s `!seek` command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeekTarget {
+    /// Absolute timestamp in seconds (`!seek 90` or `!seek 1:30`).
+    Absolute(u64),
+    /// Relative offset in seconds (`!seek +15` or `!seek -10`).
+    Relative(i64),
+}
+
+impl fmt::Display for SeekTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            Self::Absolute(secs) if secs >= 60 => {
+                write!(f, "{}:{:02}", secs / 60, secs % 60)
+            }
+            Self::Absolute(secs) => write!(f, "{secs}"),
+            Self::Relative(delta) if delta >= 0 => write!(f, "+{delta}"),
+            Self::Relative(delta) => write!(f, "{delta}"),
+        }
+    }
+}
+
 /// One `mumina-music-bot` chat command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MusicCommand {
@@ -65,6 +87,8 @@ pub enum MusicCommand {
     Queue,
     Repeat(RepeatMode),
     Shuffle,
+    /// `!seek <1:30 | +15 | -10>`.
+    Seek(SeekTarget),
 }
 
 impl MusicCommand {
@@ -117,6 +141,7 @@ impl fmt::Display for MusicCommand {
             Self::Queue => f.write_str("!queue"),
             Self::Repeat(mode) => write!(f, "!repeat {}", mode.as_str()),
             Self::Shuffle => f.write_str("!shuffle"),
+            Self::Seek(target) => write!(f, "!seek {target}"),
         }
     }
 }
@@ -157,5 +182,21 @@ mod tests {
         );
         assert_eq!(MusicCommand::mode("random"), Some(MusicCommand::Shuffle));
         assert_eq!(MusicCommand::mode("autoplay"), None);
+        assert_eq!(
+            MusicCommand::Seek(SeekTarget::Absolute(90)).to_string(),
+            "!seek 1:30"
+        );
+        assert_eq!(
+            MusicCommand::Seek(SeekTarget::Absolute(45)).to_string(),
+            "!seek 45"
+        );
+        assert_eq!(
+            MusicCommand::Seek(SeekTarget::Relative(15)).to_string(),
+            "!seek +15"
+        );
+        assert_eq!(
+            MusicCommand::Seek(SeekTarget::Relative(-10)).to_string(),
+            "!seek -10"
+        );
     }
 }

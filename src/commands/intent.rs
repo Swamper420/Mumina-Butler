@@ -14,15 +14,19 @@ use serde_json::{Value, json};
 use tracing::{debug, warn};
 
 use super::{
-    PlayRoute, VOLUME_STEP, first_number, has_trigger, parse_voice_reminder, route_play_query,
-    strip_triggers, text_after_trigger, triggers,
+    PlayRoute, VOLUME_STEP, first_number, has_trigger, parse_voice_reminder, parse_voice_seek,
+    route_play_query, strip_triggers, text_after_trigger, triggers,
 };
 use crate::config::{ThinkSetting, VoiceIntentConfig};
+use crate::music::SeekTarget;
 use crate::services::llm::{ChatMessage, ChatRequest, LlmClient};
 use crate::services::think::strip_thinking;
 
 /// Longest accepted reminder delay (one week).
 pub const MAX_REMINDER_SECONDS: u64 = 7 * 24 * 3600;
+
+/// Longest accepted seek offset/position (24 hours).
+pub const MAX_SEEK_SECONDS: u64 = 24 * 3600;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VoiceIntent {
@@ -47,6 +51,8 @@ pub enum VoiceIntent {
     Pause,
     Stop,
     Skip,
+    /// Seek inside the currently playing song.
+    Seek(SeekTarget),
     PlayFile(String),
     Repeat(i64),
     Remind {
@@ -145,6 +151,9 @@ pub fn classify_tier1(content: &str, shutup_keywords: &[String]) -> Tier1 {
     if has_trigger(c, triggers::STOP) {
         return Matched(I::Stop);
     }
+    if let Some(target) = parse_voice_seek(c) {
+        return Matched(I::Seek(target));
+    }
     if has_trigger(c, triggers::SKIP) {
         return Matched(I::Skip);
     }
@@ -152,7 +161,16 @@ pub fn classify_tier1(content: &str, shutup_keywords: &[String]) -> Tier1 {
         return Matched(I::PlayFile(name));
     }
     if has_trigger(c, triggers::REPEAT) {
-        return Matched(I::Repeat(first_number(c).unwrap_or(1)));
+        const REPEAT_OFF: &[&str] = &[
+            "off", "stop", "disable", "cancel", "remove", "no", "dont", "do not", "never", "pois",
+            "älä", "ala", "ei", "lopeta", "poista",
+        ];
+        let count = if has_trigger(c, REPEAT_OFF) {
+            0
+        } else {
+            first_number(c).unwrap_or(1)
+        };
+        return Matched(I::Repeat(count));
     }
     if has_trigger(c, triggers::REMIND) {
         return match parse_voice_reminder(c) {
@@ -187,8 +205,9 @@ voice command for a music/assistant bot to ONE intent. Reply with a single raw J
 (no markdown, no explanation).\n\
 Intents:\n\
 - \"volume\": absolute 0-100 in integer \"volume\"\n\
-- \"volume_delta\": relative change in integer \"delta\" (+15 louder / -15 quieter, +-30 for 'much'/'paljon')\n\
+- \"volume_delta\": relative change in integer \"delta\" (+5 louder / -5 quieter, +-15 for 'much'/'paljon')\n\
 - \"remind\": integer \"seconds\" until the reminder and string \"message\"\n\
+- \"seek\": seek inside current song; either integer \"delta_seconds\" (+N forward / -N backward) OR integer \"position_seconds\" (absolute timestamp)\n\
 - \"play\": concrete song/artist in string \"query\"\n\
 - \"recommend\": mood/genre in string \"query\" (empty for anything)\n\
 - \"stop\", \"pause\", \"resume\", \"skip\", \"forget\", \"status\", \"ping\"\n\
@@ -196,13 +215,17 @@ Intents:\n\
 Always include \"confidence\" (number 0.0 to 1.0).\n\
 Examples:\n\
 \"volumj 15\" -> {\"intent\":\"volume\",\"volume\":15,\"confidence\":0.95}\n\
-\"a bit quieter\" -> {\"intent\":\"volume_delta\",\"delta\":-15,\"confidence\":0.95}\n\
-\"vähän hiljemmalle\" -> {\"intent\":\"volume_delta\",\"delta\":-15,\"confidence\":0.95}\n\
-\"louder please\" -> {\"intent\":\"volume_delta\",\"delta\":15,\"confidence\":0.95}\n\
-\"paljon kovemmalle\" -> {\"intent\":\"volume_delta\",\"delta\":30,\"confidence\":0.95}\n\
+\"a bit quieter\" -> {\"intent\":\"volume_delta\",\"delta\":-5,\"confidence\":0.95}\n\
+\"vähän hiljemmalle\" -> {\"intent\":\"volume_delta\",\"delta\":-5,\"confidence\":0.95}\n\
+\"louder please\" -> {\"intent\":\"volume_delta\",\"delta\":5,\"confidence\":0.95}\n\
+\"paljon kovemmalle\" -> {\"intent\":\"volume_delta\",\"delta\":15,\"confidence\":0.95}\n\
 \"remind me in half an hour to stretch\" -> {\"intent\":\"remind\",\"seconds\":1800,\"message\":\"stretch\",\"confidence\":0.95}\n\
 \"muistuta puolen tunnin päästä venyttelystä\" -> {\"intent\":\"remind\",\"seconds\":1800,\"message\":\"venyttelystä\",\"confidence\":0.95}\n\
 \"muistuta vartin päästä saunasta\" -> {\"intent\":\"remind\",\"seconds\":900,\"message\":\"saunasta\",\"confidence\":0.95}\n\
+\"skip ahead a bit\" -> {\"intent\":\"seek\",\"delta_seconds\":15,\"confidence\":0.9}\n\
+\"go back twenty seconds\" -> {\"intent\":\"seek\",\"delta_seconds\":-20,\"confidence\":0.9}\n\
+\"jump to one minute thirty\" -> {\"intent\":\"seek\",\"position_seconds\":90,\"confidence\":0.9}\n\
+\"kelaa vähän taaksepäin\" -> {\"intent\":\"seek\",\"delta_seconds\":-15,\"confidence\":0.9}\n\
 \"put on some jazz\" -> {\"intent\":\"recommend\",\"query\":\"jazz\",\"confidence\":0.95}\n\
 \"vaihda biisiä\" -> {\"intent\":\"skip\",\"confidence\":0.95}\n\
 \"what is the capital of France\" -> {\"intent\":\"none\",\"confidence\":1.0}";
@@ -212,12 +235,14 @@ fn tier2_schema() -> Value {
         "type": "object",
         "properties": {
             "intent": {"type": "string", "enum": [
-                "volume", "volume_delta", "remind", "play", "recommend", "stop", "pause",
+                "volume", "volume_delta", "remind", "seek", "play", "recommend", "stop", "pause",
                 "resume", "skip", "forget", "status", "ping", "none"
             ]},
             "volume": {"type": "integer"},
             "delta": {"type": "integer"},
             "seconds": {"type": "integer"},
+            "delta_seconds": {"type": "integer"},
+            "position_seconds": {"type": "integer"},
             "message": {"type": "string"},
             "query": {"type": "string"},
             "confidence": {"type": "number"}
@@ -262,6 +287,15 @@ pub fn parse_tier2_reply(reply: &str, min_confidence: f32) -> Option<VoiceIntent
             let message = string("message");
             ((1..=MAX_REMINDER_SECONDS).contains(&seconds) && !message.is_empty())
                 .then_some(I::Remind { seconds, message })
+        }
+        "seek" => {
+            if let Some(pos) = int("position_seconds").and_then(|v| u64::try_from(v).ok()) {
+                return (pos <= MAX_SEEK_SECONDS).then_some(I::Seek(SeekTarget::Absolute(pos)));
+            }
+            let delta = int("delta_seconds")?;
+            let max = i64::try_from(MAX_SEEK_SECONDS).unwrap_or(i64::MAX);
+            (delta != 0 && (-max..=max).contains(&delta))
+                .then_some(I::Seek(SeekTarget::Relative(delta)))
         }
         "play" => {
             let query = string("query");
@@ -364,7 +398,7 @@ mod tests {
         assert_eq!(t1("volume 35"), Tier1::Matched(I::Volume(35)));
         assert_eq!(t1("äänenvoimakkuus 150"), Tier1::Matched(I::Volume(100)));
         assert_eq!(t1("volume"), Tier1::Partial(I::VolumeAck));
-        assert_eq!(t1("kovemmalle"), Tier1::Matched(I::VolumeDelta(15)));
+        assert_eq!(t1("kovemmalle"), Tier1::Matched(I::VolumeDelta(5)));
         assert_eq!(t1("mode random"), Tier1::Matched(I::Mode("random".into())));
         assert_eq!(t1("tila"), Tier1::Matched(I::ModeHelp));
         assert_eq!(
@@ -397,10 +431,32 @@ mod tests {
         assert_eq!(t1("pysäytä"), Tier1::Matched(I::Stop));
         assert_eq!(t1("seuraava"), Tier1::Matched(I::Skip));
         assert_eq!(
+            t1("fast forward 30 seconds"),
+            Tier1::Matched(I::Seek(SeekTarget::Relative(30)))
+        );
+        assert_eq!(
+            t1("kelaa 10 sekuntia taaksepäin"),
+            Tier1::Matched(I::Seek(SeekTarget::Relative(-10)))
+        );
+        assert_eq!(
+            t1("seek to 1 30"),
+            Tier1::Matched(I::Seek(SeekTarget::Absolute(90)))
+        );
+        assert_eq!(
+            t1("rewind"),
+            Tier1::Matched(I::Seek(SeekTarget::Relative(-15)))
+        );
+        assert_eq!(
             t1("file intro"),
             Tier1::Matched(I::PlayFile("intro".into()))
         );
         assert_eq!(t1("toista 0"), Tier1::Matched(I::Repeat(0)));
+        assert_eq!(t1("repeat"), Tier1::Matched(I::Repeat(1)));
+        assert_eq!(t1("dont repeat"), Tier1::Matched(I::Repeat(0)));
+        assert_eq!(t1("älä toista"), Tier1::Matched(I::Repeat(0)));
+        assert_eq!(t1("remove repeat"), Tier1::Matched(I::Repeat(0)));
+        assert_eq!(t1("poista toisto"), Tier1::Matched(I::Repeat(0)));
+        assert_eq!(t1("repeat off"), Tier1::Matched(I::Repeat(0)));
         assert_eq!(
             t1("remind me in 5 minutes to stretch"),
             Tier1::Matched(I::Remind {
@@ -434,8 +490,8 @@ mod tests {
             None
         );
         assert_eq!(
-            p(r#"```json {"intent":"volume_delta","delta":-15,"confidence":0.8} ```"#),
-            Some(I::VolumeDelta(-15))
+            p(r#"```json {"intent":"volume_delta","delta":-5,"confidence":0.8} ```"#),
+            Some(I::VolumeDelta(-5))
         );
         assert_eq!(
             p(r#"{"intent":"volume_delta","delta":0,"confidence":0.8}"#),
@@ -454,6 +510,18 @@ mod tests {
         );
         assert_eq!(
             p(r#"{"intent":"remind","seconds":99999999,"message":"x","confidence":0.95}"#),
+            None
+        );
+        assert_eq!(
+            p(r#"{"intent":"seek","delta_seconds":-20,"confidence":0.9}"#),
+            Some(I::Seek(SeekTarget::Relative(-20)))
+        );
+        assert_eq!(
+            p(r#"{"intent":"seek","position_seconds":90,"confidence":0.9}"#),
+            Some(I::Seek(SeekTarget::Absolute(90)))
+        );
+        assert_eq!(
+            p(r#"{"intent":"seek","delta_seconds":0,"confidence":0.9}"#),
             None
         );
         assert_eq!(

@@ -9,7 +9,8 @@ use tracing::{info, warn};
 
 use super::voice::play_direct;
 use super::{
-    format_duration_en, is_vague_music_request, parse_recommend_args, parse_text_reminder,
+    format_duration_en, is_vague_music_request, parse_recommend_args, parse_seek_arg,
+    parse_text_reminder,
 };
 use crate::audio::{SAMPLE_RATE, encode_wav};
 use crate::bot::Butler;
@@ -27,7 +28,7 @@ pub const HELP_TEXT: &str = "Available commands:\n\
 ?help, ?status, ?ping, ?listen, ?search <query>\n\
 Speech: ?say <text>, ?saysave <text>, ?voice [name]\n\
 Brain: ?prompt [text|reset], ?memory, ?forget, ?undo, ?remind [in] <n> <seconds|minutes|hours> [about] <message>\n\
-Music: ?play <query|url>, ?recommend [vibe] [2-5], ?surprise, ?history, ?dislike, ?stop, ?pause, ?resume, ?skip, ?clear, ?queue, ?now, ?volume <0-100>, ?repeat <times>, ?mode <one-shot|repeat|random>\n\
+Music: ?play <query|url>, ?recommend [vibe] [2-5], ?surprise, ?history, ?dislike, ?stop, ?pause, ?resume, ?skip, ?seek <1:30|+15|-10>, ?clear, ?queue, ?now, ?volume <0-100>, ?repeat <times>, ?mode <one-shot|repeat|random>\n\
 Use ?status to check system health.";
 
 /// Route one chat message.
@@ -114,6 +115,10 @@ pub async fn handle(butler: &Arc<Butler>, sender: &User, body: &str) {
         "?now" => butler.music(MusicCommand::NowPlaying).await,
         "?queue" => butler.music(MusicCommand::Queue).await,
         "?skip" => butler.music(MusicCommand::Skip).await,
+        "?seek" => match parse_seek_arg(arg) {
+            Some(target) => butler.music(MusicCommand::Seek(target)).await,
+            None => reply("Usage: ?seek <1:30 | +15 | -10>".into()).await,
+        },
         "?clear" => butler.music(MusicCommand::Clear).await,
         "?stop" => butler.music(MusicCommand::Stop).await,
         "?pause" => butler.music(MusicCommand::Pause).await,

@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::music::SeekTarget;
 use crate::music::track::is_generic_query;
 use crate::services::search::contains_phrase;
 
@@ -38,7 +39,7 @@ pub mod triggers {
     pub const RESUME: &[&str] = &["resume", "jatka"];
     pub const SKIP: &[&str] = &["skip", "next", "seuraava", "ohita"];
     pub const PLAY_FILE: &[&str] = &["file", "tiedosto"];
-    pub const REPEAT: &[&str] = &["repeat", "toista"];
+    pub const REPEAT: &[&str] = &["repeat", "toista", "toisto", "toistoa"];
     pub const MODE: &[&str] = &["mode", "tila"];
     pub const REMIND: &[&str] = &["remind", "muistuta"];
     pub const STATUS: &[&str] = &["status", "tilanne"];
@@ -65,10 +66,26 @@ pub mod triggers {
     /// Single-word relative volume (longer natural phrasing goes to the Tier 2 LLM).
     pub const LOUDER: &[&str] = &["louder", "kovemmalle", "kovempaa", "lujempaa"];
     pub const QUIETER: &[&str] = &["quieter", "hiljemmalle", "hiljempaa"];
+    pub const SEEK: &[&str] = &[
+        "seek",
+        "fast forward",
+        "rewind",
+        "skip forward",
+        "skip ahead",
+        "skip back",
+        "skip backward",
+        "jump forward",
+        "jump back",
+        "jump backward",
+        "kelaa",
+    ];
 }
 
 /// Default step for relative volume changes.
-pub const VOLUME_STEP: i32 = 15;
+pub const VOLUME_STEP: i32 = 5;
+
+/// Default relative seek step (seconds) when no amount is given ("rewind", "fast forward").
+pub const DEFAULT_SEEK_SECONDS: i64 = 15;
 
 const GENERIC_MUSIC_QUERIES: &[&str] = &[
     "music",
@@ -160,11 +177,13 @@ static NON_WORD: LazyLock<Regex> = LazyLock::new(|| build(r"[^\w\s]"));
 static WORD: LazyLock<Regex> = LazyLock::new(|| build(r"\w+"));
 static BY_WORD: LazyLock<Regex> = LazyLock::new(|| build(r"\bby\b"));
 static REMIND_EN_VOICE: LazyLock<Regex> = LazyLock::new(|| {
-    build(r"(?i)\bremind(?: me)? in (\d+)\s+(second|minute|hour)s?\b\s+(?:(?:about|to)\s+)?(.+)")
+    build(
+        r"(?i)\bremind(?: me)? in (\d+)\s+(second|minute|hour)s?\b(?:\s+(?:(?:about|to)\s+)?(.+))?",
+    )
 });
 static REMIND_FI_VOICE: LazyLock<Regex> = LazyLock::new(|| {
     build(
-        r"(?i)\bmuistuta(?: minua)? (\d+)\s+(sekunnin|minuutin|tunnin|sekuntia|minuuttia|tuntia)(?:\s+kuluttua)?(?:\s+(?:asiasta|että|to|about))?\s+(.+)",
+        r"(?i)\bmuistuta(?: minua)? (\d+)\s+(sekunnin|minuutin|tunnin|sekuntia|minuuttia|tuntia)(?:\s+kuluttua)?(?:\s+(?:(?:asiasta|että|to|about)\s+)?(.+))?",
     )
 });
 static REMIND_TEXT: LazyLock<Regex> = LazyLock::new(|| {
@@ -172,11 +191,18 @@ static REMIND_TEXT: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RECOMMEND_ARGS: LazyLock<Regex> = LazyLock::new(|| build(r"^(.*?)(?:\s+([2-5]))?\s*$"));
 static FIRST_NUMBER: LazyLock<Regex> = LazyLock::new(|| build(r"(\d+)"));
+static SEEK_UNIT: LazyLock<Regex> = LazyLock::new(|| {
+    build(
+        r"(?i)\b(\d+)\s+(second|minute|hour|sekunnin|minuutin|tunnin|sekuntia|minuuttia|tuntia|sekunti|minuutti|tunti)s?\b",
+    )
+});
+static SEEK_MMSS: LazyLock<Regex> = LazyLock::new(|| build(r"\b(\d{1,2})\s+(\d{2})\b"));
 
 /// Lowercase, punctuation-free, whitespace-collapsed transcript.
 #[must_use]
 pub fn clean_voice_text(text: &str) -> String {
-    let stripped = NON_WORD.replace_all(text, "");
+    let space_colons = text.replace(':', " ");
+    let stripped = NON_WORD.replace_all(&space_colons, "");
     stripped
         .to_lowercase()
         .split_whitespace()
@@ -289,24 +315,29 @@ fn unit_seconds(unit: &str) -> u64 {
     }
 }
 
-fn reminder_from(caps: &regex::Captures<'_>) -> Option<Reminder> {
+fn reminder_from(caps: &regex::Captures<'_>, default_message: Option<&str>) -> Option<Reminder> {
     let amount: u64 = caps.get(1)?.as_str().parse().ok()?;
     let unit = caps.get(2)?.as_str().to_lowercase();
-    let message = caps.get(3)?.as_str().trim().to_string();
+    let message = caps
+        .get(3)
+        .map(|m| m.as_str().trim())
+        .filter(|s| !s.is_empty())
+        .or(default_message)?
+        .to_string();
     let seconds = amount.checked_mul(unit_seconds(&unit))?;
-    (seconds > 0 && !message.is_empty()).then_some(Reminder { seconds, message })
+    (seconds > 0).then_some(Reminder { seconds, message })
 }
 
-/// Spoken reminder: `remind me in 10 minutes to X` / `muistuta minua 10 minuutin kuluttua X`.
+/// Spoken reminder: `remind me in 10 minutes [to X]` / `muistuta minua 10 minuutin kuluttua [X]`.
 #[must_use]
 pub fn parse_voice_reminder(content: &str) -> Option<Reminder> {
     REMIND_EN_VOICE
         .captures(content)
-        .and_then(|c| reminder_from(&c))
+        .and_then(|c| reminder_from(&c, Some("time is up")))
         .or_else(|| {
             REMIND_FI_VOICE
                 .captures(content)
-                .and_then(|c| reminder_from(&c))
+                .and_then(|c| reminder_from(&c, Some("aika on täysi")))
         })
 }
 
@@ -315,7 +346,93 @@ pub fn parse_voice_reminder(content: &str) -> Option<Reminder> {
 pub fn parse_text_reminder(arg: &str) -> Option<Reminder> {
     REMIND_TEXT
         .captures(arg.trim())
-        .and_then(|c| reminder_from(&c))
+        .and_then(|c| reminder_from(&c, None))
+}
+
+/// Spoken seek command: `"seek to 1 30"`, `"fast forward 30 seconds"`, `"rewind"`, `"kelaa 10 sekuntia taaksepäin"`.
+#[must_use]
+pub fn parse_voice_seek(content: &str) -> Option<SeekTarget> {
+    if !has_trigger(content, triggers::SEEK) {
+        return None;
+    }
+    let is_backward = has_trigger(
+        content,
+        &[
+            "back",
+            "backward",
+            "rewind",
+            "taaksepäin",
+            "taaksepain",
+            "taakse",
+        ],
+    );
+    let is_forward = has_trigger(
+        content,
+        &[
+            "forward",
+            "ahead",
+            "fast forward",
+            "eteenpäin",
+            "eteenpain",
+            "eteen",
+        ],
+    );
+
+    let mut unit_secs: u64 = 0;
+    let mut matched_unit = false;
+    for caps in SEEK_UNIT.captures_iter(content) {
+        let amount: u64 = caps.get(1)?.as_str().parse().ok()?;
+        let unit = caps.get(2)?.as_str().to_lowercase();
+        unit_secs = unit_secs.checked_add(amount.checked_mul(unit_seconds(&unit))?)?;
+        matched_unit = true;
+    }
+    let secs = if matched_unit {
+        Some(unit_secs)
+    } else if let Some(caps) = SEEK_MMSS.captures(content) {
+        let mins: u64 = caps.get(1)?.as_str().parse().ok()?;
+        let rem: u64 = caps.get(2)?.as_str().parse().ok()?;
+        (rem < 60).then_some(mins * 60 + rem)
+    } else {
+        first_number(content).and_then(|n| u64::try_from(n).ok())
+    };
+
+    match (secs, is_backward, is_forward) {
+        (Some(s), true, false) => i64::try_from(s).ok().map(|d| SeekTarget::Relative(-d)),
+        (Some(s), false, true) => i64::try_from(s).ok().map(SeekTarget::Relative),
+        (Some(s), _, _) => Some(SeekTarget::Absolute(s)),
+        (None, true, false) => Some(SeekTarget::Relative(-DEFAULT_SEEK_SECONDS)),
+        (None, false, true) => Some(SeekTarget::Relative(DEFAULT_SEEK_SECONDS)),
+        (None, _, _) => None,
+    }
+}
+
+/// `?seek <1:30 | +15 | -10>`.
+#[must_use]
+pub fn parse_seek_arg(arg: &str) -> Option<SeekTarget> {
+    let s = arg.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if s.starts_with('+') || s.starts_with('-') {
+        let delta: i64 = s.parse().ok()?;
+        return (delta != 0).then_some(SeekTarget::Relative(delta));
+    }
+    if s.contains(':') {
+        let mut total: u64 = 0;
+        let parts: Vec<&str> = s.split(':').collect();
+        if !(2..=3).contains(&parts.len()) {
+            return None;
+        }
+        for (i, part) in parts.iter().enumerate() {
+            let val: u64 = part.parse().ok()?;
+            if i > 0 && val >= 60 {
+                return None;
+            }
+            total = total.checked_mul(60)?.checked_add(val)?;
+        }
+        return Some(SeekTarget::Absolute(total));
+    }
+    s.parse::<u64>().ok().map(SeekTarget::Absolute)
 }
 
 fn split_duration(seconds: u64) -> (u64, u64, u64) {
@@ -436,6 +553,20 @@ mod tests {
             Some(Reminder {
                 seconds: 7200,
                 message: "kokous".into()
+            })
+        );
+        assert_eq!(
+            parse_voice_reminder("remind me in 20 minutes"),
+            Some(Reminder {
+                seconds: 1200,
+                message: "time is up".into()
+            })
+        );
+        assert_eq!(
+            parse_voice_reminder("muistuta minua 20 minuutin kuluttua"),
+            Some(Reminder {
+                seconds: 1200,
+                message: "aika on täysi".into()
             })
         );
         assert_eq!(parse_voice_reminder("remind me later"), None);
