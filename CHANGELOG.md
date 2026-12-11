@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.3] - 2026-12-11
+
+### Changed
+- **Shorter LLM answers**: Strengthened `DEFAULT_SYSTEM_PROMPT` to keep replies to 1–2 short sentences (under ~35 words, no lists/markdown) and lowered default `LLM_MAX_TOKENS` from `1024` to `256`.
+
+### Fixed
+- **Volume sync across restarts**: Queries `!volume` on connect when a music bot is present in the channel and syncs `last_volume` from `Volume: <n>%` / `Volume set to <n>%.` chat messages.
+
 ## [0.1.2] - 2026-12-11
 
 ### Added

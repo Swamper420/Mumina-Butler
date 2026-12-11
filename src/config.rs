@@ -11,8 +11,9 @@ use std::time::Duration;
 use crate::error::{ButlerError, Result};
 
 pub const DEFAULT_SYSTEM_PROMPT: &str = "You are 'Obama', a smooth and savvy digital butler from \
-the 2000s. Always respond in English, concisely and naturally for spoken voice chat. \
-Do not use markdown formatting.";
+the 2000s. Always respond in English, very briefly and naturally for spoken voice chat: 1 to 2 \
+short sentences (under 35 words) unless the user explicitly asks for more detail. Never use \
+markdown, bullet points, or lists.";
 
 const DEFAULT_SHUTUP: &str =
     "shut up,shutup,be quiet,turpa kiinni,ole hiljaa,tuki turpasi,hiljaa,vaienna";
@@ -262,7 +263,7 @@ impl Config {
                     env.boolean("LLM_DISABLE_THINKING", true)?,
                 )?,
                 think_buffer: env.parse("OLLAMA_THINK_BUFFER", 1024)?,
-                max_tokens: env.parse("LLM_MAX_TOKENS", 1024)?,
+                max_tokens: env.parse("LLM_MAX_TOKENS", 256)?,
                 context_size: env.parse("LLM_CONTEXT_SIZE", 8192)?,
                 temperature: env.parse("LLM_TEMPERATURE", 0.4)?,
                 top_k: env.parse("LLM_TOP_K", 50)?,

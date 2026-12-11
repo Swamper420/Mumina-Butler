@@ -10,11 +10,12 @@ pub mod setup;
 pub mod speech;
 pub mod state;
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
+use regex::Regex;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 use self::audio_pipeline::PipelineEvent;
 use self::speech::Speech;
@@ -241,6 +242,7 @@ impl Butler {
                 Ok(events) => {
                     info!("connected to Mumina");
                     self.state.set_connected(true);
+                    self.sync_music_volume().await;
                     self.event_loop(events, pipeline).await;
                     self.state.set_connected(false);
                     // Stale partial utterances must not survive a reconnect.
@@ -290,6 +292,13 @@ impl Butler {
                     }
                 }
                 TransportEvent::TextMessage { sender, body } => {
+                    if sender.is_bot
+                        && sender.name != self.config.mumina.username
+                        && let Some(vol) = parse_music_bot_volume(&body)
+                    {
+                        debug!(volume = vol, sender = %sender.name, "synced volume from music bot");
+                        self.state.set_last_volume(vol);
+                    }
                     let butler = self.clone();
                     tokio::spawn(async move {
                         crate::commands::text::handle(&butler, &sender, &body).await;
@@ -308,6 +317,19 @@ impl Butler {
         }
     }
 
+    /// Query the music bot's current volume on connect so relative adjustments stay accurate.
+    async fn sync_music_volume(&self) {
+        let current = self.transport.current_channel().await;
+        let has_other_bot = self.transport.users().await.into_iter().any(|u| {
+            u.is_bot
+                && u.name != self.config.mumina.username
+                && (current.is_none() || u.channel_id == current)
+        });
+        if has_other_bot && let Err(err) = self.transport.send_chat("!volume").await {
+            warn!(%err, "failed to query music bot volume");
+        }
+    }
+
     /// Greet someone who moved into the bot's channel.
     async fn welcome(&self, user: &User) {
         if self.is_ignored(&user.name) || user.is_bot {
@@ -317,5 +339,35 @@ impl Butler {
         if current.is_some() && current == user.channel_id {
             self.speech.say(&format!("Tervetuloa {}", user.name));
         }
+    }
+}
+
+static VOLUME_REPLY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\bvolume(?:\s+set\s+to|\s*:)\s*(\d{1,3})%")
+        .unwrap_or_else(|_| unreachable!("static regex is valid"))
+});
+
+/// Parse `mumina-music-bot`'s `"Volume: 50%"` or `"Volume set to 80%."` reply.
+#[must_use]
+pub fn parse_music_bot_volume(body: &str) -> Option<u8> {
+    let cap = VOLUME_REPLY.captures(body)?.get(1)?.as_str();
+    let vol: u8 = cap.parse().ok()?;
+    (vol <= 100).then_some(vol)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_music_bot_volume;
+
+    #[test]
+    fn parses_music_bot_volume_replies() {
+        assert_eq!(parse_music_bot_volume("Volume: 50%"), Some(50));
+        assert_eq!(parse_music_bot_volume("Volume set to 80%."), Some(80));
+        assert_eq!(
+            parse_music_bot_volume("Now playing: Track | Volume: 15%"),
+            Some(15)
+        );
+        assert_eq!(parse_music_bot_volume("Volume: 150%"), None);
+        assert_eq!(parse_music_bot_volume("hello world"), None);
     }
 }

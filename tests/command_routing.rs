@@ -433,3 +433,33 @@ async fn welcomes_and_hourly_report() {
     assert!(prompt.contains("bob") && !prompt.contains("MusicBot"));
     bot.stop().await.unwrap();
 }
+
+#[tokio::test]
+async fn syncs_volume_from_music_bot_on_connect_and_updates() {
+    let mut music = user(6, "mumina-music-bot");
+    music.is_bot = true;
+    let bot = start_bot(BotOptions::default()).await;
+    bot.transport
+        .set_users(vec![user(1, "alice"), music.clone()]);
+    // Reconnect so `sync_music_volume` sees the music bot in the channel.
+    bot.transport
+        .emit(TransportEvent::Disconnected {
+            reason: "refresh".into(),
+        })
+        .await;
+    assert!(bot.wait_chat("!volume").await);
+    bot.transport
+        .emit(TransportEvent::TextMessage {
+            sender: music,
+            body: "Volume: 20%".into(),
+        })
+        .await;
+    assert!(
+        bot.transport
+            .wait_for(WAIT, |_| bot.butler.state.last_volume() == 20)
+            .await
+    );
+    assert!(voice::handle(&bot.butler, "alice", "obama hiljemmalle").await);
+    assert!(bot.wait_chat("!volume 15").await);
+    bot.stop().await.unwrap();
+}
