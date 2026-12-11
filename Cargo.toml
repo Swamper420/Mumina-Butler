@@ -1,6 +1,6 @@
 [package]
 name = "mumina-butler"
-version = "0.2.0"
+version = "0.1.0"
 description = "Voice-activated AI butler for Mumina: wake word, speech-to-text, LLM chat, TTS and an LLM DJ."
 edition = "2024"
 rust-version = "1.90"
