@@ -30,7 +30,8 @@ ONNX Runtime, without any helper process.
   it the bot still runs, in activation-keyword mode.
 - A Mumina server with bots allowed (`allow_bots = true`, the default)
 - Ollama, an STT server and a TTS server reachable over HTTP
-- Optional: `mumina-music-bot` in the same channel for music; `ffmpeg` only if
+- Optional: `mumina-music-bot` (Mumina v6.8 or newer for chat-free control) on the same server
+  for music; `ffmpeg` only if
   `TTS_RESPONSE_FORMAT` is not `wav`
 
 ## Quick start
@@ -123,7 +124,18 @@ utterance is answered as conversation.
 
 ## Music
 
-The Butler sends chat commands to `mumina-music-bot` running in the same channel:
+The Butler controls `mumina-music-bot` through the bot's player panel (Mumina v6.8+). Its
+commands travel through the Mumina server as typed requests, the same way the desktop
+music player sends them. Nothing is posted in chat, and it works wherever the two bots run.
+`?now` and `?queue` are answered from the panel's published state. If the music bot refuses a
+command (no search results, a bad link), the Butler says so in chat. Set `MUMINA_MUSIC_BOT`
+when several music bots are online; otherwise the one in the Butler's channel is used.
+
+The music bot still posts its own "now playing" announcements unless it runs with
+`--no-chat-announce`.
+
+If the server or the music bot predates player panels, the Butler falls back to chat commands
+(turn this off with `MUMINA_MUSIC_CHAT_FALLBACK=False`):
 
 | Action | Command |
 |---|---|
@@ -147,7 +159,7 @@ explanation. The groups are:
 
 | Group | Variables |
 |---|---|
-| Mumina | `MUMINA_SERVER`, `MUMINA_PASSWORD`, `MUMINA_FINGERPRINT`, `MUMINA_TRUST_ON_FIRST_USE`, `MUMINA_DATA_DIR`, `MUMINA_BOT_USERNAME`, `MUMINA_TARGET_CHANNEL`, `MUMINA_IGNORED_USERS`, `MUMINA_BITRATE_KBPS`, `MUMINA_RECONNECT_DELAY`, `IGNORE_BOT_AUDIO` |
+| Mumina | `MUMINA_SERVER`, `MUMINA_PASSWORD`, `MUMINA_FINGERPRINT`, `MUMINA_TRUST_ON_FIRST_USE`, `MUMINA_DATA_DIR`, `MUMINA_BOT_USERNAME`, `MUMINA_TARGET_CHANNEL`, `MUMINA_IGNORED_USERS`, `MUMINA_BITRATE_KBPS`, `MUMINA_RECONNECT_DELAY`, `MUMINA_MUSIC_BOT`, `MUMINA_MUSIC_CHAT_FALLBACK`, `IGNORE_BOT_AUDIO` |
 | LLM | `OLLAMA_HOST`, `OLLAMA_MODEL`, `LLM_DISABLE_THINKING`, `OLLAMA_THINK`, `OLLAMA_THINK_BUFFER`, `LLM_TEMPERATURE`, `LLM_TOP_K`, `LLM_TOP_P`, `LLM_REPEAT_PENALTY`, `LLM_REPEAT_LAST_N`, `LLM_MAX_TOKENS`, `LLM_CONTEXT_SIZE`, `LLM_MAX_HISTORY`, `OLLAMA_KEEP_ALIVE`, `OLLAMA_TIMEOUT`, `OLLAMA_CONNECT_TIMEOUT`, `MEMORY_ENABLED`, `SYSTEM_PROMPT` |
 | Web search | `WEB_SEARCH_ENABLED`, `WEB_SEARCH_MAX_RESULTS` |
 | STT | `STT_API_URL`, `STT_BEAM_SIZE`, `STT_VAD_FILTER`, `STT_WORD_TIMESTAMPS`, `STT_INITIAL_PROMPT`, `STT_TIMEOUT` |
@@ -165,7 +177,8 @@ explanation. The groups are:
 main.rs            config, tracing, SIGINT/SIGTERM, exit codes
 bot/               Butler context, reconnect supervisor, speech queue (interruption),
                    audio pipeline, reminders and hourly report, production wiring
-transport/         MuminaTransport trait; native mumina-bot implementation; test fake
+transport/         MuminaTransport trait; native mumina-bot implementation; music-bot panel
+                   requests; test fake
 audio/             48 kHz PCM, WAV, resampling, VAD buffering, openWakeWord (ONNX)
 services/          STT, TTS, Ollama LLM, DuckDuckGo search (each behind a trait)
 brain/             system prompt, bounded conversation memory, reply streaming

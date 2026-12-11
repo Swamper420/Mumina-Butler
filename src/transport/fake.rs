@@ -9,8 +9,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use async_trait::async_trait;
 use tokio::sync::mpsc;
 
-use super::{ChannelId, MuminaTransport, TransportEvent, User, prepare_chat};
+use super::{ChannelId, MuminaTransport, MusicDelivery, TransportEvent, User, prepare_chat};
 use crate::error::{ButlerError, Result};
+use crate::music::MusicCommand;
 use crate::util::lock;
 
 /// An attachment "uploaded" through the fake.
@@ -21,8 +22,19 @@ pub struct FakeAttachment {
     pub bytes: Vec<u8>,
 }
 
+/// A simulated music bot reachable through its player panel.
+#[derive(Debug, Clone, Default)]
+struct FakeMusicBot {
+    volume: u8,
+    commands: Vec<MusicCommand>,
+    /// Refuse every command with this message.
+    refuse: Option<String>,
+}
+
 #[derive(Default)]
 struct State {
+    /// `None`: no music bot panel (commands fall back to chat).
+    music: Option<FakeMusicBot>,
     connect_script: VecDeque<ButlerError>,
     events: Option<mpsc::Sender<TransportEvent>>,
     chats: Vec<String>,
@@ -70,6 +82,31 @@ impl FakeTransport {
     /// Make the next `connect` calls fail with these errors, in order.
     pub fn script_connect_errors(&self, errors: impl IntoIterator<Item = ButlerError>) {
         lock(&self.state).connect_script.extend(errors);
+    }
+
+    /// Simulate a music bot publishing a player panel at `volume`.
+    pub fn enable_music_panel(&self, volume: u8) {
+        lock(&self.state).music = Some(FakeMusicBot {
+            volume,
+            ..FakeMusicBot::default()
+        });
+    }
+
+    /// Make the simulated music bot refuse every command with `message`.
+    pub fn refuse_music(&self, message: &str) {
+        if let Some(music) = lock(&self.state).music.as_mut() {
+            music.refuse = Some(message.to_string());
+        }
+    }
+
+    /// Commands the simulated music bot received through its panel.
+    #[must_use]
+    pub fn music_commands(&self) -> Vec<MusicCommand> {
+        lock(&self.state)
+            .music
+            .as_ref()
+            .map(|m| m.commands.clone())
+            .unwrap_or_default()
     }
 
     pub fn set_users(&self, users: Vec<User>) {
@@ -172,6 +209,38 @@ impl MuminaTransport for FakeTransport {
         let body = prepare_chat(text);
         self.record(|s| s.chats.push(body));
         Ok(())
+    }
+
+    async fn send_music(&self, command: &MusicCommand) -> Result<MusicDelivery> {
+        if !self.is_connected() {
+            return Err(ButlerError::Transport("not connected".into()));
+        }
+        let mut delivery = MusicDelivery::Unavailable("no music bot panel".into());
+        self.record(|s| {
+            let Some(music) = s.music.as_mut() else {
+                return;
+            };
+            music.commands.push(command.clone());
+            delivery = match (&music.refuse, command) {
+                (Some(message), _) => MusicDelivery::Refused(message.clone()),
+                (None, MusicCommand::Volume(v)) => {
+                    music.volume = *v;
+                    MusicDelivery::Done(Some(format!("Volume set to {v}%.")))
+                }
+                (None, MusicCommand::NowPlaying) => {
+                    MusicDelivery::Done(Some("Nothing is playing.".into()))
+                }
+                (None, MusicCommand::Queue) => {
+                    MusicDelivery::Done(Some("The queue is empty.".into()))
+                }
+                (None, _) => MusicDelivery::Done(None),
+            };
+        });
+        Ok(delivery)
+    }
+
+    async fn music_volume(&self) -> Option<u8> {
+        lock(&self.state).music.as_ref().map(|m| m.volume)
     }
 
     async fn upload_attachment(&self, path: &Path, caption: &str) -> Result<()> {

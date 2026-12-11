@@ -3,6 +3,7 @@
 
 #[cfg(any(test, feature = "test-utils"))]
 pub mod fake;
+pub mod music_panel;
 pub mod native;
 
 use std::path::Path;
@@ -11,6 +12,7 @@ use async_trait::async_trait;
 use tokio::sync::mpsc;
 
 use crate::error::Result;
+use crate::music::MusicCommand;
 
 pub type SessionId = u16;
 pub type ChannelId = u16;
@@ -54,6 +56,19 @@ pub enum TransportEvent {
     },
 }
 
+/// What became of a music command sent with [`MuminaTransport::send_music`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MusicDelivery {
+    /// The music bot carried it out, without anything posted in chat; the text is its short
+    /// answer (for `!np` / `!queue`: the now-playing line or the queue listing).
+    Done(Option<String>),
+    /// The music bot refused or failed it (no search results, bad link, ...).
+    Refused(String),
+    /// No music bot can be reached out of band (the server predates Mumina v6.8 bot panels,
+    /// or no music bot publishes a panel): the caller may post the chat command instead.
+    Unavailable(String),
+}
+
 #[async_trait]
 pub trait MuminaTransport: Send + Sync {
     /// Connect, authenticate, join the target channel and return this session's event stream.
@@ -64,6 +79,11 @@ pub trait MuminaTransport: Send + Sync {
     async fn disconnect(&self);
     /// Send a plain-text chat message to the bot's channel (truncated to [`MAX_CHAT_BYTES`]).
     async fn send_chat(&self, text: &str) -> Result<()>;
+    /// Send a command straight to the music bot (Mumina bot panel request), without chat.
+    async fn send_music(&self, command: &MusicCommand) -> Result<MusicDelivery>;
+    /// The music bot's current volume, read from its published panel (`None` when no music
+    /// bot panel is reachable).
+    async fn music_volume(&self) -> Option<u8>;
     /// Upload a file and post it in the bot's channel with a caption.
     async fn upload_attachment(&self, path: &Path, caption: &str) -> Result<()>;
     /// Queue 48 kHz mono PCM to be spoken after anything already queued.

@@ -10,7 +10,7 @@ pub mod setup;
 pub mod speech;
 pub mod state;
 
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use regex::Regex;
 use tokio::sync::mpsc;
@@ -31,7 +31,8 @@ use crate::services::llm::LlmClient;
 use crate::services::search::WebSearcher;
 use crate::services::stt::SttClient;
 use crate::services::tts::TtsClient;
-use crate::transport::{MuminaTransport, TransportEvent, User};
+use crate::transport::{MuminaTransport, MusicDelivery, TransportEvent, User};
+use crate::util::lock;
 
 /// Queue depth between the transport and the audio pipeline.
 const PIPELINE_QUEUE: usize = 512;
@@ -65,6 +66,9 @@ pub struct Butler {
     pub detector: Option<Arc<dyn WakeWordDetector>>,
     /// Activation keywords (config + wake word model names), longest first.
     pub keywords: Vec<String>,
+    /// Songs to queue, delivered in order by the music worker (searches can take a while).
+    music_queue: mpsc::UnboundedSender<MusicCommand>,
+    music_rx: Mutex<Option<mpsc::UnboundedReceiver<MusicCommand>>>,
     cancel: CancellationToken,
 }
 
@@ -100,6 +104,7 @@ impl Butler {
             }
         }
         keywords.sort_by_key(|k| std::cmp::Reverse(k.chars().count()));
+        let (music_queue, music_rx) = mpsc::unbounded_channel();
         Arc::new(Self {
             config: Arc::new(config),
             transport: deps.transport,
@@ -111,6 +116,8 @@ impl Butler {
             classifier,
             detector: deps.detector,
             keywords,
+            music_queue,
+            music_rx: Mutex::new(Some(music_rx)),
             cancel,
         })
     }
@@ -127,10 +134,68 @@ impl Butler {
         }
     }
 
-    /// Send a `mumina-music-bot` command.
+    /// Send a `mumina-music-bot` command straight to the music bot (no chat). Songs to queue go
+    /// through the ordered music worker so a slow search does not hold up the caller.
     pub async fn music(&self, command: MusicCommand) {
         info!(command = %command, "music command");
-        self.send_chat(&command.to_string()).await;
+        if command.is_slow() {
+            if let Err(mpsc::error::SendError(command)) = self.music_queue.send(command) {
+                warn!(command = %command, "music worker is gone; dropping music command");
+            }
+        } else {
+            self.deliver_music(&command).await;
+        }
+    }
+
+    /// Carry out one music command: through the music bot's panel, else (when allowed) as a
+    /// chat command. Refusals are reported in chat.
+    async fn deliver_music(&self, command: &MusicCommand) {
+        match self.transport.send_music(command).await {
+            Ok(MusicDelivery::Done(reply)) => {
+                debug!(command = %command, reply = reply.as_deref(), "music bot answered");
+                if command.is_query()
+                    && let Some(text) = reply
+                {
+                    self.send_chat(&text).await;
+                }
+            }
+            Ok(MusicDelivery::Refused(message)) => {
+                warn!(command = %command, %message, "music bot refused a command");
+                self.send_chat(&format!("Music bot: {message}")).await;
+            }
+            Ok(MusicDelivery::Unavailable(reason)) if self.config.mumina.music_chat_fallback => {
+                debug!(%reason, "music bot panel unavailable; sending a chat command");
+                self.send_chat(&command.to_string()).await;
+            }
+            Ok(MusicDelivery::Unavailable(reason)) => {
+                warn!(command = %command, %reason, "cannot reach the music bot");
+            }
+            Err(err) => warn!(command = %command, %err, "cannot send music command"),
+        }
+    }
+
+    /// Deliver queued songs in order until cancelled.
+    async fn music_worker(self: Arc<Self>, cancel: CancellationToken) {
+        let Some(mut rx) = lock(&self.music_rx).take() else {
+            return;
+        };
+        loop {
+            let command = tokio::select! {
+                () = cancel.cancelled() => return,
+                c = rx.recv() => match c {
+                    Some(c) => c,
+                    None => return,
+                },
+            };
+            self.deliver_music(&command).await;
+        }
+    }
+
+    /// Refresh the remembered music volume from the music bot's panel (when reachable).
+    pub async fn refresh_volume(&self) -> Option<u8> {
+        let volume = self.transport.music_volume().await?;
+        self.state.set_last_volume(volume);
+        Some(volume)
     }
 
     /// `!volume`, remembering it for relative changes.
@@ -202,6 +267,7 @@ impl Butler {
         let cancel = self.cancel.clone();
         let mut tasks = tokio::task::JoinSet::new();
         tasks.spawn(self.speech.clone().run(cancel.clone()));
+        tasks.spawn(self.clone().music_worker(cancel.clone()));
         let (pipeline_tx, pipeline_rx) = mpsc::channel(PIPELINE_QUEUE);
         tasks.spawn(audio_pipeline::run(
             self.clone(),
@@ -319,6 +385,13 @@ impl Butler {
 
     /// Query the music bot's current volume on connect so relative adjustments stay accurate.
     async fn sync_music_volume(&self) {
+        if let Some(volume) = self.refresh_volume().await {
+            debug!(volume, "synced volume from the music bot panel");
+            return;
+        }
+        if !self.config.mumina.music_chat_fallback {
+            return;
+        }
         let current = self.transport.current_channel().await;
         let has_other_bot = self.transport.users().await.into_iter().any(|u| {
             u.is_bot

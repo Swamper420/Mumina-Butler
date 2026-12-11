@@ -76,6 +76,7 @@ async fn execute(butler: &Arc<Butler>, user: &str, content: &str, intent: VoiceI
             butler.set_volume(level).await;
         }
         VoiceIntent::VolumeDelta(delta) => {
+            butler.refresh_volume().await;
             let level = butler.state.volume_after(delta);
             speech.confirm("VOLUME", Some(level));
             butler.set_volume(level).await;

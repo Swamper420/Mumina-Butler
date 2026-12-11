@@ -5,25 +5,41 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 
 use async_trait::async_trait;
-use mumina_bot::{Bot, BotConfig, BotError, BotEvent, PeerInfo, ServerTarget};
-use mumina_client_core::ClientError;
+use mumina_bot::{
+    Bot, BotConfig, BotError, BotEvent, BotPanel, BotPanelRequest, BotPanelResponse, PeerInfo,
+    ServerTarget,
+};
+use mumina_client_core::{
+    BotPanels, BotPanelsStatus, ClientError, PANEL_REQUEST_TIMEOUT, PANEL_SLOW_REQUEST_TIMEOUT,
+};
+use mumina_protocol::{MusicRequest, MusicResponse};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
-use super::{ChannelId, MuminaTransport, SessionId, TransportEvent, User, prepare_chat};
+use super::music_panel::{self, Candidate, Plan};
+use super::{
+    ChannelId, MuminaTransport, MusicDelivery, SessionId, TransportEvent, User, prepare_chat,
+};
 use crate::audio::{f32_to_i16, i16_to_f32};
 use crate::config::MuminaConfig;
 use crate::error::{ButlerError, Result};
+use crate::music::MusicCommand;
 use crate::util::lock;
+
+/// How long a music command waits for the server's first panel snapshot after connecting.
+const PANEL_SNAPSHOT_WAIT: Duration = Duration::from_secs(3);
 
 type Peers = Arc<Mutex<HashMap<SessionId, User>>>;
 
 pub struct NativeTransport {
     config: MuminaConfig,
     bot: RwLock<Option<Arc<Bot>>>,
+    /// Bot panel stream, used to send music commands without chat (`None` until connected).
+    panels: RwLock<Option<Arc<BotPanels>>>,
     peers: Peers,
     pump: Mutex<Option<JoinHandle<()>>>,
     connected: Arc<AtomicBool>,
@@ -36,6 +52,7 @@ impl NativeTransport {
         Ok(Self {
             config,
             bot: RwLock::new(None),
+            panels: RwLock::new(None),
             peers: Arc::new(Mutex::new(HashMap::new())),
             pump: Mutex::new(None),
             connected: Arc::new(AtomicBool::new(false)),
@@ -47,6 +64,65 @@ impl NativeTransport {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    fn panels(&self) -> Option<Arc<BotPanels>> {
+        self.panels
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set_panels(&self, panels: Option<Arc<BotPanels>>) {
+        *self
+            .panels
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = panels;
+    }
+
+    /// The music bot to control and its panel stream, or why there is none.
+    async fn music_bot(&self) -> std::result::Result<(Arc<BotPanels>, Candidate), String> {
+        let panels = self
+            .panels()
+            .ok_or_else(|| "not connected to Mumina".to_string())?;
+        let ready = wait_for_snapshot(&panels).await;
+        match ready {
+            BotPanelsStatus::Ready => {}
+            BotPanelsStatus::Loading => return Err("the bot panel snapshot is late".into()),
+            BotPanelsStatus::Unsupported => {
+                return Err("the server predates bot panels (Mumina v6.8)".into());
+            }
+            BotPanelsStatus::Failed(why) => return Err(format!("bot panel stream closed: {why}")),
+        }
+        let roster = lock(&self.peers).clone();
+        let candidates: Vec<Candidate> = panels
+            .panels()
+            .into_iter()
+            .map(|live| {
+                let age = live.age();
+                let BotPanel::Music(panel) = live.panel;
+                let user = roster.get(&live.bot_session_id);
+                Candidate {
+                    session_id: live.bot_session_id,
+                    name: user.map(|u| u.name.clone()),
+                    channel_id: user.and_then(|u| u.channel_id),
+                    panel,
+                    age,
+                }
+            })
+            .collect();
+        let own_channel = match self.bot() {
+            Some(bot) => bot.current_channel().await,
+            None => None,
+        };
+        let preferred = self.config.music_bot.as_deref();
+        music_panel::pick(&candidates, preferred, own_channel)
+            .cloned()
+            .map(|c| (panels, c))
+            .ok_or_else(|| match preferred {
+                Some(name) => format!("no music bot named '{name}' publishes a player panel"),
+                None => "no music bot publishes a player panel".into(),
+            })
     }
 
     fn require_bot(&self) -> Result<Arc<Bot>> {
@@ -63,6 +139,39 @@ impl NativeTransport {
         bot.receive_voice = true;
         bot.voice_bitrate_kbps = c.bitrate_kbps;
         bot
+    }
+}
+
+/// Wait (briefly) until the server's first panel snapshot arrived; returns the status then.
+async fn wait_for_snapshot(panels: &BotPanels) -> BotPanelsStatus {
+    let mut revision = panels.revision();
+    let deadline = tokio::time::Instant::now() + PANEL_SNAPSHOT_WAIT;
+    loop {
+        let status = panels.status();
+        if status != BotPanelsStatus::Loading {
+            return status;
+        }
+        match tokio::time::timeout_at(deadline, revision.changed()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) | Err(_) => return panels.status(),
+        }
+    }
+}
+
+/// Send one music request; a `Failed` answer or a timeout becomes [`MusicDelivery::Refused`].
+async fn music_request(
+    panels: &BotPanels,
+    bot: SessionId,
+    request: MusicRequest,
+    timeout: Duration,
+) -> Result<std::result::Result<BotPanelResponse, String>> {
+    match panels
+        .request(bot, BotPanelRequest::Music(request), timeout)
+        .await
+    {
+        Ok(response) => Ok(Ok(response)),
+        Err(ClientError::BotPanel(message)) => Ok(Err(message)),
+        Err(err) => Err(ButlerError::Transport(format!("music bot request: {err}"))),
     }
 }
 
@@ -156,6 +265,14 @@ impl MuminaTransport for NativeTransport {
             .map(|p| (p.session_id, user_from(p)))
             .collect();
         *lock(&self.peers) = roster;
+        let panels = match bot.session().open_bot_panels().await {
+            Ok(panels) => Some(Arc::new(panels)),
+            Err(err) => {
+                warn!(%err, "cannot open the bot panel stream; music commands will use chat");
+                None
+            }
+        };
+        self.set_panels(panels);
         let bot = Arc::new(bot);
         let (tx, rx) = mpsc::channel(1024);
         let pump = tokio::spawn(pump_events(
@@ -178,6 +295,7 @@ impl MuminaTransport for NativeTransport {
         if let Some(pump) = lock(&self.pump).take() {
             pump.abort();
         }
+        self.set_panels(None);
         let bot = self
             .bot
             .write()
@@ -200,6 +318,57 @@ impl MuminaTransport for NativeTransport {
             .send_message(body)
             .await
             .map_err(|e| ButlerError::Transport(format!("send chat: {e}")))
+    }
+
+    async fn send_music(&self, command: &MusicCommand) -> Result<MusicDelivery> {
+        let (panels, music_bot) = match self.music_bot().await {
+            Ok(found) => found,
+            Err(reason) => return Ok(MusicDelivery::Unavailable(reason)),
+        };
+        let bot = music_bot.session_id;
+        let (request, timeout) = match music_panel::plan(command, &music_bot.panel, music_bot.age) {
+            Plan::Reply(text) => return Ok(MusicDelivery::Done(Some(text))),
+            Plan::Request { request, slow } => {
+                let timeout = if slow {
+                    PANEL_SLOW_REQUEST_TIMEOUT
+                } else {
+                    PANEL_REQUEST_TIMEOUT
+                };
+                (request, timeout)
+            }
+            Plan::Local(query) => {
+                let lookup = music_panel::library_lookup(&query);
+                let found = match music_request(&panels, bot, lookup, PANEL_REQUEST_TIMEOUT).await?
+                {
+                    Ok(BotPanelResponse::Music(MusicResponse::Library { entries, .. })) => {
+                        entries.first().map(|e| e.id)
+                    }
+                    Ok(_) => None,
+                    Err(message) => return Ok(MusicDelivery::Refused(message)),
+                };
+                match found {
+                    Some(id) => (music_panel::enqueue_library(id), PANEL_SLOW_REQUEST_TIMEOUT),
+                    None => {
+                        return Ok(MusicDelivery::Refused(format!(
+                            "no saved song matches '{query}'"
+                        )));
+                    }
+                }
+            }
+        };
+        debug!(?request, bot, "music panel request");
+        Ok(match music_request(&panels, bot, request, timeout).await? {
+            Ok(BotPanelResponse::Done { message }) => MusicDelivery::Done(message),
+            Ok(_) => MusicDelivery::Done(None),
+            Err(message) => MusicDelivery::Refused(message),
+        })
+    }
+
+    async fn music_volume(&self) -> Option<u8> {
+        self.music_bot()
+            .await
+            .ok()
+            .map(|(_, bot)| bot.panel.volume_pct.min(100))
     }
 
     async fn upload_attachment(&self, path: &Path, caption: &str) -> Result<()> {

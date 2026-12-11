@@ -12,6 +12,7 @@ use mumina_butler::commands::voice;
 use mumina_butler::config::ThinkSetting;
 use mumina_butler::error::ButlerError;
 use mumina_butler::music::history::HistoryStore;
+use mumina_butler::music::{MusicCommand, RepeatMode};
 use mumina_butler::services::search::SearchResult;
 use mumina_butler::transport::TransportEvent;
 
@@ -112,6 +113,128 @@ async fn text_music_commands_target_mumina_music_bot() {
             .iter()
             .any(|c| c.starts_with("!radio") || c.starts_with("!mode"))
     );
+    bot.stop().await.unwrap();
+}
+
+// --- music bot player panel (no chat) ---------------------------------------------------------
+
+/// Start a bot whose music bot publishes a player panel at `volume`.
+async fn start_with_music_panel(opts: BotOptions, volume: u8) -> common::TestBot {
+    let mut bot = build_bot(opts);
+    bot.transport.enable_music_panel(volume);
+    let butler = bot.butler.clone();
+    bot.run = tokio::spawn(async move { butler.run().await });
+    assert!(
+        bot.transport
+            .wait_for(WAIT, |t| t.connect_count() > 0
+                && mumina_butler::transport::MuminaTransport::is_connected(t))
+            .await
+    );
+    bot
+}
+
+#[tokio::test]
+async fn music_commands_go_through_the_panel_without_chat() {
+    let bot = start_with_music_panel(BotOptions::default(), 40).await;
+    assert!(common::eventually(|| bot.butler.state.last_volume() == 40).await);
+    for cmd in [
+        "?volume 30",
+        "?skip",
+        "?repeat 0",
+        "?mode loop",
+        "?play hotel california",
+    ] {
+        bot.text("alice", cmd).await;
+    }
+    assert!(
+        bot.transport
+            .wait_for(WAIT, |t| t.music_commands().len() == 5)
+            .await
+    );
+    let b = &bot.butler;
+    // Relative volume starts from the panel's live volume (30), not a stale guess.
+    bot.butler.state.set_last_volume(80);
+    assert!(voice::handle(b, "alice", "obama kovemmalle").await);
+    assert!(voice::handle(b, "alice", "obama fast forward 30 seconds").await);
+    let expected = [
+        MusicCommand::Volume(30),
+        MusicCommand::Skip,
+        MusicCommand::Repeat(RepeatMode::Off),
+        MusicCommand::Repeat(RepeatMode::All),
+        MusicCommand::Search("hotel california".into()),
+        MusicCommand::Volume(35),
+    ];
+    assert!(
+        bot.transport
+            .wait_for(WAIT, |t| expected
+                .iter()
+                .all(|c| t.music_commands().contains(c)))
+            .await,
+        "{:?}",
+        bot.transport.music_commands()
+    );
+    assert!(
+        common::eventually(|| bot
+            .transport
+            .music_commands()
+            .iter()
+            .any(|c| matches!(c, MusicCommand::Seek(_))))
+        .await
+    );
+    // `?now` / `?queue` answers are for the person asking: posted, but no `!` command is.
+    bot.text("alice", "?now").await;
+    assert!(bot.wait_chat("Nothing is playing.").await);
+    bot.text("alice", "?queue").await;
+    assert!(bot.wait_chat("The queue is empty.").await);
+    assert!(bot.wait_chat("Queued: Eagles - Hotel California").await);
+    let chats = bot.transport.chats();
+    assert!(!chats.iter().any(|c| c.starts_with('!')), "{chats:?}");
+    bot.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn queued_songs_keep_their_order() {
+    let bot = start_with_music_panel(BotOptions::default(), 50).await;
+    for i in 0..5 {
+        bot.butler
+            .music(MusicCommand::play(&format!("song {i}")))
+            .await;
+    }
+    assert!(
+        bot.transport
+            .wait_for(WAIT, |t| t.music_commands().len() == 5)
+            .await
+    );
+    let expected: Vec<MusicCommand> = (0..5)
+        .map(|i| MusicCommand::Search(format!("song {i}")))
+        .collect();
+    assert_eq!(bot.transport.music_commands(), expected);
+    bot.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn music_bot_refusals_are_reported_in_chat() {
+    let bot = start_with_music_panel(BotOptions::default(), 50).await;
+    bot.transport.refuse_music("no results for that search");
+    bot.text("alice", "?skip").await;
+    assert!(bot.wait_chat("Music bot: no results for that search").await);
+    bot.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn without_a_panel_chat_fallback_can_be_disabled() {
+    let bot = start_bot(BotOptions {
+        tweak: Box::new(|c| c.mumina.music_chat_fallback = false),
+        ..Default::default()
+    })
+    .await;
+    bot.text("alice", "?skip").await;
+    bot.text("alice", "?play https://example.com/a.mp3").await;
+    bot.text("alice", "?ping").await;
+    assert!(bot.wait_chat("Pong!").await);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let chats = bot.transport.chats();
+    assert!(!chats.iter().any(|c| c.starts_with('!')), "{chats:?}");
     bot.stop().await.unwrap();
 }
 

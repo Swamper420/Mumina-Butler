@@ -1536,8 +1536,8 @@ dependencies = [
 
 [[package]]
 name = "mumina-audio"
-version = "6.7.2"
-source = "git+https://github.com/Swamper420/Mumina?rev=5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178#5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178"
+version = "6.9.0"
+source = "git+https://github.com/Swamper420/Mumina?rev=e16a91ebbefb12133067ce7b2308bbfb7a41443b#e16a91ebbefb12133067ce7b2308bbfb7a41443b"
 dependencies = [
  "audiopus",
  "bytes",
@@ -1556,8 +1556,8 @@ dependencies = [
 
 [[package]]
 name = "mumina-bot"
-version = "6.7.2"
-source = "git+https://github.com/Swamper420/Mumina?rev=5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178#5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178"
+version = "6.9.0"
+source = "git+https://github.com/Swamper420/Mumina?rev=e16a91ebbefb12133067ce7b2308bbfb7a41443b#e16a91ebbefb12133067ce7b2308bbfb7a41443b"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -1581,7 +1581,7 @@ dependencies = [
 
 [[package]]
 name = "mumina-butler"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1593,6 +1593,7 @@ dependencies = [
  "mumina-bot",
  "mumina-butler",
  "mumina-client-core",
+ "mumina-protocol",
  "ort",
  "rand 0.8.8",
  "regex",
@@ -1615,8 +1616,8 @@ dependencies = [
 
 [[package]]
 name = "mumina-client-core"
-version = "6.7.2"
-source = "git+https://github.com/Swamper420/Mumina?rev=5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178#5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178"
+version = "6.9.0"
+source = "git+https://github.com/Swamper420/Mumina?rev=e16a91ebbefb12133067ce7b2308bbfb7a41443b#e16a91ebbefb12133067ce7b2308bbfb7a41443b"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -1641,8 +1642,8 @@ dependencies = [
 
 [[package]]
 name = "mumina-crypto"
-version = "6.7.2"
-source = "git+https://github.com/Swamper420/Mumina?rev=5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178#5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178"
+version = "6.9.0"
+source = "git+https://github.com/Swamper420/Mumina?rev=e16a91ebbefb12133067ce7b2308bbfb7a41443b#e16a91ebbefb12133067ce7b2308bbfb7a41443b"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -1655,8 +1656,8 @@ dependencies = [
 
 [[package]]
 name = "mumina-net"
-version = "6.7.2"
-source = "git+https://github.com/Swamper420/Mumina?rev=5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178#5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178"
+version = "6.9.0"
+source = "git+https://github.com/Swamper420/Mumina?rev=e16a91ebbefb12133067ce7b2308bbfb7a41443b#e16a91ebbefb12133067ce7b2308bbfb7a41443b"
 dependencies = [
  "bytes",
  "mumina-crypto",
@@ -1671,8 +1672,8 @@ dependencies = [
 
 [[package]]
 name = "mumina-protocol"
-version = "6.7.2"
-source = "git+https://github.com/Swamper420/Mumina?rev=5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178#5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178"
+version = "6.9.0"
+source = "git+https://github.com/Swamper420/Mumina?rev=e16a91ebbefb12133067ce7b2308bbfb7a41443b#e16a91ebbefb12133067ce7b2308bbfb7a41443b"
 dependencies = [
  "bytes",
  "ciborium",
@@ -1682,8 +1683,8 @@ dependencies = [
 
 [[package]]
 name = "mumina-video"
-version = "6.7.2"
-source = "git+https://github.com/Swamper420/Mumina?rev=5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178#5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178"
+version = "6.9.0"
+source = "git+https://github.com/Swamper420/Mumina?rev=e16a91ebbefb12133067ce7b2308bbfb7a41443b#e16a91ebbefb12133067ce7b2308bbfb7a41443b"
 dependencies = [
  "bytes",
  "cc",

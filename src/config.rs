@@ -50,6 +50,11 @@ pub struct MuminaConfig {
     pub target_channel: String,
     pub ignored_users: Vec<String>,
     pub reconnect_delay: Duration,
+    /// Nickname of the `mumina-music-bot` to control (`None`: the one in our channel, else any).
+    pub music_bot: Option<String>,
+    /// Post `!` chat commands when the music bot cannot be reached through its player panel
+    /// (Mumina server or music bot older than v6.8).
+    pub music_chat_fallback: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -220,6 +225,8 @@ impl Config {
                 target_channel: env.string("MUMINA_TARGET_CHANNEL", "General"),
                 ignored_users: env.list("MUMINA_IGNORED_USERS", "YoMusicBot,MusicBot", ','),
                 reconnect_delay: env.seconds("MUMINA_RECONNECT_DELAY", 5.0)?,
+                music_bot: env.optional("MUMINA_MUSIC_BOT"),
+                music_chat_fallback: env.boolean("MUMINA_MUSIC_CHAT_FALLBACK", true)?,
             },
             audio: AudioConfig {
                 silence_threshold: env.seconds("SILENCE_THRESHOLD", 0.5)?,
@@ -520,6 +527,8 @@ mod tests {
         assert_eq!(c.mumina.username, "Obama");
         assert_eq!(c.mumina.bitrate_kbps, 64);
         assert_eq!(c.mumina.ignored_users, vec!["YoMusicBot", "MusicBot"]);
+        assert_eq!(c.mumina.music_bot, None);
+        assert!(c.mumina.music_chat_fallback);
         assert_eq!(c.llm.think, ThinkSetting::Disabled);
         assert_eq!(c.activation_keywords, vec!["obama", "opama", "opal", "opa"]);
         assert!(c.shutup_keywords.contains(&"hiljaa".to_string()));
@@ -568,9 +577,13 @@ mod tests {
             ("OLLAMA_HOST", "http://h:1/"),
             ("WAKEWORD_LIBRARY", "none"),
             ("RECOMMENDER_FALLBACK_TRACKS", "A - B || C - D"),
+            ("MUMINA_MUSIC_BOT", " Jukebox "),
+            ("MUMINA_MUSIC_CHAT_FALLBACK", "false"),
         ])
         .expect("cfg");
         assert_eq!(c.mumina.ignored_users, vec!["A", "B"]);
+        assert_eq!(c.mumina.music_bot.as_deref(), Some("Jukebox"));
+        assert!(!c.mumina.music_chat_fallback);
         assert_eq!(c.llm.host, "http://h:1");
         assert!(!c.wakeword.enabled);
         assert_eq!(c.recommender.fallback_tracks, vec!["A - B", "C - D"]);

@@ -1,5 +1,6 @@
-//! Music: direct `mumina-music-bot` chat commands, the curated catalog, live catalog
-//! verification / discovery, play history and the DJ recommender.
+//! Music: `mumina-music-bot` commands (sent through its player panel, with the `!` chat form
+//! as fallback), the curated catalog, live catalog verification / discovery, play history and
+//! the DJ recommender.
 
 pub mod catalog;
 pub mod discovery;
@@ -66,7 +67,7 @@ impl fmt::Display for SeekTarget {
     }
 }
 
-/// One `mumina-music-bot` chat command.
+/// One `mumina-music-bot` command. `Display` gives its `!` chat form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MusicCommand {
     /// `!yplay <query>`: search and play.
@@ -101,6 +102,18 @@ impl MusicCommand {
         } else {
             Self::Search(query.to_string())
         }
+    }
+
+    /// Queues a song: the music bot may search or download first, so it can take a while.
+    #[must_use]
+    pub const fn is_slow(&self) -> bool {
+        matches!(self, Self::Search(_) | Self::Url(_) | Self::Local(_))
+    }
+
+    /// Asks for information (`!np`, `!queue`) whose answer is meant for the person asking.
+    #[must_use]
+    pub const fn is_query(&self) -> bool {
+        matches!(self, Self::NowPlaying | Self::Queue)
     }
 
     /// Volume clamped to 0..=100.
@@ -182,6 +195,9 @@ mod tests {
         );
         assert_eq!(MusicCommand::mode("random"), Some(MusicCommand::Shuffle));
         assert_eq!(MusicCommand::mode("autoplay"), None);
+        assert!(MusicCommand::play("x").is_slow() && MusicCommand::Local("x".into()).is_slow());
+        assert!(!MusicCommand::Skip.is_slow() && !MusicCommand::NowPlaying.is_slow());
+        assert!(MusicCommand::Queue.is_query() && !MusicCommand::Pause.is_query());
         assert_eq!(
             MusicCommand::Seek(SeekTarget::Absolute(90)).to_string(),
             "!seek 1:30"

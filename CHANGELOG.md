@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.4] - 2026-12-11
+
+### Changed
+- **Chat-free music control**: Music commands now go straight to `mumina-music-bot` through its player panel (Mumina v6.8+ `BotPanel` stream) instead of `!` chat commands, so nothing is posted in chat. This works when the bots run on different hosts. `?now` / `?queue` are answered from the published panel. The volume is read from the panel on connect and before relative changes. Songs to queue are delivered in order by a background worker, and music-bot refusals are reported in chat.
+- **Mumina v6.9.0**: Bumped the pinned `mumina-bot` / `mumina-client-core` revision to the v6.9.0 release and added `mumina-protocol` for typed music requests.
+
+### Added
+- `MUMINA_MUSIC_BOT`: nickname of the music bot to control (default: the one in the Butler's channel, else any).
+- `MUMINA_MUSIC_CHAT_FALLBACK` (default `True`): post `!` chat commands when the server or music bot predates player panels.
+
 ## [0.1.3] - 2026-12-11
 
 ### Changed
