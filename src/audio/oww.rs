@@ -180,23 +180,62 @@ pub async fn download_missing_models(config: &WakeWordConfig) -> Result<()> {
     Ok(())
 }
 
+/// Build the ordered list of ONNX Runtime shared library candidates.
+fn onnxruntime_candidates(explicit: Option<&Path>, search_dirs: &[&Path]) -> Vec<PathBuf> {
+    let mut candidates: Vec<PathBuf> = explicit.map(Path::to_path_buf).into_iter().collect();
+    for fixed in [
+        "/usr/lib/libonnxruntime.so",
+        "/usr/local/lib/libonnxruntime.so",
+        "/usr/lib/x86_64-linux-gnu/libonnxruntime.so.1",
+        "/usr/lib/aarch64-linux-gnu/libonnxruntime.so.1",
+    ] {
+        let p = PathBuf::from(fixed);
+        if !candidates.contains(&p) {
+            candidates.push(p);
+        }
+    }
+
+    let mut versioned: Vec<PathBuf> = Vec::new();
+    for dir in search_dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if name.starts_with("libonnxruntime.so.") && entry.path().is_file() {
+                versioned.push(entry.path());
+            }
+        }
+    }
+    versioned.sort();
+    versioned.reverse();
+    for p in versioned {
+        if !candidates.contains(&p) {
+            candidates.push(p);
+        }
+    }
+
+    for bare in ["libonnxruntime.so.1", "libonnxruntime.so"] {
+        candidates.push(PathBuf::from(bare));
+    }
+    candidates
+}
+
 /// Load the ONNX Runtime shared library once per process (C library initialization; the
 /// stored outcome is immutable).
 pub fn init_onnxruntime(explicit: Option<&Path>) -> Result<()> {
     static INIT: OnceLock<std::result::Result<(), String>> = OnceLock::new();
     INIT.get_or_init(|| {
-        let mut candidates: Vec<PathBuf> = explicit.map(Path::to_path_buf).into_iter().collect();
-        candidates.extend(
-            [
-                "/usr/lib/libonnxruntime.so",
-                "/usr/local/lib/libonnxruntime.so",
-                "/usr/lib/x86_64-linux-gnu/libonnxruntime.so.1",
-                "/usr/lib/aarch64-linux-gnu/libonnxruntime.so.1",
-                "libonnxruntime.so.1",
-                "libonnxruntime.so",
-            ]
-            .map(PathBuf::from),
-        );
+        let search_dirs = [
+            Path::new("/usr/lib"),
+            Path::new("/usr/local/lib"),
+            Path::new("/usr/lib/x86_64-linux-gnu"),
+            Path::new("/usr/lib/aarch64-linux-gnu"),
+        ];
+        let candidates = onnxruntime_candidates(explicit, &search_dirs);
         let mut last = String::from("ONNX Runtime shared library not found");
         for path in candidates {
             if path.is_absolute() && !path.is_file() {
@@ -490,5 +529,33 @@ mod tests {
         );
         cfg.builtin_models = vec!["hey mycroft".into()];
         assert!(resolve_model_files(&cfg).is_err());
+    }
+
+    #[test]
+    fn discovers_versioned_onnxruntime_libraries() {
+        let dir = tempfile::tempdir().expect("dir");
+        std::fs::write(dir.path().join("libonnxruntime.so.1.23"), b"x").expect("write");
+        std::fs::write(dir.path().join("libonnxruntime.so.1.23.2"), b"x").expect("write");
+        std::fs::write(dir.path().join("libonnxruntime_providers_shared.so"), b"x").expect("write");
+
+        let explicit = Path::new("/custom/libonnxruntime.so");
+        let candidates = onnxruntime_candidates(Some(explicit), &[dir.path()]);
+
+        assert_eq!(candidates[0], explicit);
+        let pos_23_2 = candidates
+            .iter()
+            .position(|p| p == &dir.path().join("libonnxruntime.so.1.23.2"))
+            .expect("1.23.2 present");
+        let pos_23 = candidates
+            .iter()
+            .position(|p| p == &dir.path().join("libonnxruntime.so.1.23"))
+            .expect("1.23 present");
+        assert!(pos_23_2 < pos_23);
+        assert!(
+            !candidates
+                .iter()
+                .any(|p| p.file_name().and_then(|n| n.to_str())
+                    == Some("libonnxruntime_providers_shared.so"))
+        );
     }
 }

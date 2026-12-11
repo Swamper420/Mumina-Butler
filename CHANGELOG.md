@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.1] - 2026-12-11
+
+### Fixed
+- Auto-detect versioned `libonnxruntime.so.*` shared libraries (e.g. Debian/Ubuntu's `/usr/lib/x86_64-linux-gnu/libonnxruntime.so.1.23`) when unversioned `libonnxruntime.so` or `libonnxruntime.so.1` symlinks are absent.
+
 ## [0.1.0] - 2026-12-11
 
 First Rust-only, Mumina-only release of Mumina Butler.
