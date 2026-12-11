@@ -1,0 +1,321 @@
+//! The bot orchestrator: the shared [`Butler`] context every command works on, the reconnect
+//! supervisor (transient errors back off and retry, fatal ones end the run for exit code 2)
+//! and task supervision (speech worker, audio pipeline, hourly report, reminders) under one
+//! cancellation token.
+
+pub mod audio_pipeline;
+pub mod fast_audio;
+pub mod scheduler;
+pub mod setup;
+pub mod speech;
+pub mod state;
+
+use std::sync::Arc;
+
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+use tracing::{error, info, warn};
+
+use self::audio_pipeline::PipelineEvent;
+use self::speech::Speech;
+use self::state::{BotState, format_uptime};
+use crate::audio::wakeword::WakeWordDetector;
+use crate::brain::Brain;
+use crate::commands::intent::{TwoTierClassifier, VoiceIntentClassifier};
+use crate::config::Config;
+use crate::error::Result;
+use crate::music::MusicCommand;
+use crate::music::recommender::{Recommendation, Recommender};
+use crate::services::llm::LlmClient;
+use crate::services::search::WebSearcher;
+use crate::services::stt::SttClient;
+use crate::services::tts::TtsClient;
+use crate::transport::{MuminaTransport, TransportEvent, User};
+
+/// Queue depth between the transport and the audio pipeline.
+const PIPELINE_QUEUE: usize = 512;
+
+/// External collaborators of the bot (real clients in production, fakes in tests).
+pub struct ButlerDeps {
+    pub transport: Arc<dyn MuminaTransport>,
+    pub stt: Arc<dyn SttClient>,
+    pub tts: Arc<dyn TtsClient>,
+    pub llm: Arc<dyn LlmClient>,
+    pub searcher: Arc<dyn WebSearcher>,
+    pub recommender: Arc<Recommender>,
+    /// `None`: transcript `ACTIVATION_KEYWORDS` fallback mode.
+    pub detector: Option<Arc<dyn WakeWordDetector>>,
+    /// `None`: the standard two-tier classifier over `llm`.
+    pub classifier: Option<Arc<dyn VoiceIntentClassifier>>,
+    /// Activation chime, 48 kHz mono.
+    pub chime: Option<Vec<i16>>,
+}
+
+/// Shared bot context.
+pub struct Butler {
+    pub config: Arc<Config>,
+    pub transport: Arc<dyn MuminaTransport>,
+    pub state: Arc<BotState>,
+    pub speech: Arc<Speech>,
+    pub brain: Arc<Brain>,
+    pub stt: Arc<dyn SttClient>,
+    pub recommender: Arc<Recommender>,
+    pub classifier: Arc<dyn VoiceIntentClassifier>,
+    pub detector: Option<Arc<dyn WakeWordDetector>>,
+    /// Activation keywords (config + wake word model names), longest first.
+    pub keywords: Vec<String>,
+    cancel: CancellationToken,
+}
+
+impl Butler {
+    #[must_use]
+    pub fn new(config: Config, deps: ButlerDeps, cancel: CancellationToken) -> Arc<Self> {
+        let state = Arc::new(BotState::new(&config.tts.voice));
+        let speech = Arc::new(Speech::new(
+            deps.transport.clone(),
+            deps.tts,
+            state.clone(),
+            deps.chime,
+        ));
+        let brain = Arc::new(Brain::new(
+            deps.llm.clone(),
+            deps.searcher,
+            &config.llm,
+            &config.mumina.username,
+        ));
+        let classifier = deps.classifier.unwrap_or_else(|| {
+            Arc::new(TwoTierClassifier::new(
+                Some(deps.llm),
+                config.voice_intent.clone(),
+                config.shutup_keywords.clone(),
+            ))
+        });
+        let mut keywords: Vec<String> = config.activation_keywords.clone();
+        if let Some(detector) = &deps.detector {
+            for k in detector.keywords() {
+                if !keywords.contains(&k) {
+                    keywords.push(k);
+                }
+            }
+        }
+        keywords.sort_by_key(|k| std::cmp::Reverse(k.chars().count()));
+        Arc::new(Self {
+            config: Arc::new(config),
+            transport: deps.transport,
+            state,
+            speech,
+            brain,
+            stt: deps.stt,
+            recommender: deps.recommender,
+            classifier,
+            detector: deps.detector,
+            keywords,
+            cancel,
+        })
+    }
+
+    #[must_use]
+    pub fn cancel_token(&self) -> &CancellationToken {
+        &self.cancel
+    }
+
+    /// Plain-text chat to the current channel (errors are logged).
+    pub async fn send_chat(&self, text: &str) {
+        if let Err(err) = self.transport.send_chat(text).await {
+            warn!(%err, "cannot send chat message");
+        }
+    }
+
+    /// Send a `mumina-music-bot` command.
+    pub async fn music(&self, command: MusicCommand) {
+        info!(command = %command, "music command");
+        self.send_chat(&command.to_string()).await;
+    }
+
+    /// `!volume`, remembering it for relative changes.
+    pub async fn set_volume(&self, level: u8) {
+        let level = level.min(100);
+        self.state.set_last_volume(level);
+        self.music(MusicCommand::Volume(level)).await;
+    }
+
+    /// Ask the DJ with the room's recent voice chat as context.
+    pub async fn recommend(&self, description: &str, count: usize) -> Recommendation {
+        let desc = if description.trim().is_empty() {
+            "random music"
+        } else {
+            description
+        };
+        self.recommender
+            .recommend_songs(desc, &self.state.transcripts(), count)
+            .await
+    }
+
+    /// Whether `name` is the bot itself or an ignored user.
+    #[must_use]
+    pub fn is_ignored(&self, name: &str) -> bool {
+        name == self.config.mumina.username
+            || self.config.mumina.ignored_users.iter().any(|u| u == name)
+    }
+
+    /// Component health, in display order.
+    pub async fn status(&self) -> Vec<(&'static str, String)> {
+        let ok = |r: Result<()>, yes: &str, no: &str| if r.is_ok() { yes } else { no }.to_string();
+        let on = |b: bool| if b { "ON" } else { "OFF" }.to_string();
+        vec![
+            (
+                "Mumina",
+                if self.transport.is_connected() {
+                    "Connected"
+                } else {
+                    "Disconnected"
+                }
+                .into(),
+            ),
+            ("Uptime", format_uptime(self.state.uptime())),
+            (
+                "LLM",
+                ok(self.brain.llm().health_check().await, "Online", "Offline"),
+            ),
+            ("STT", ok(self.stt.health_check().await, "Ready", "Error")),
+            (
+                "TTS",
+                ok(self.speech.tts().health_check().await, "Ready", "Error"),
+            ),
+            (
+                "Wakeword",
+                if self.detector.is_some() {
+                    "Active"
+                } else {
+                    "Bypassed"
+                }
+                .into(),
+            ),
+            ("Listening", on(self.state.listening())),
+            ("Memory", on(self.brain.memory_enabled())),
+        ]
+    }
+
+    /// Run until cancelled (`Ok`) or a fatal error (`Err`, exit code 2).
+    pub async fn run(self: &Arc<Self>) -> Result<()> {
+        let cancel = self.cancel.clone();
+        let mut tasks = tokio::task::JoinSet::new();
+        tasks.spawn(self.speech.clone().run(cancel.clone()));
+        let (pipeline_tx, pipeline_rx) = mpsc::channel(PIPELINE_QUEUE);
+        tasks.spawn(audio_pipeline::run(
+            self.clone(),
+            pipeline_rx,
+            cancel.clone(),
+        ));
+        if self.config.hourly_report_enabled {
+            tasks.spawn(scheduler::hourly_report_worker(
+                self.clone(),
+                cancel.clone(),
+            ));
+        }
+        if self.config.fast_audio.enabled {
+            tasks.spawn(scheduler::precache_fast_audio(self.clone()));
+        }
+
+        let result = self.connection_loop(&pipeline_tx).await;
+        cancel.cancel();
+        self.transport.disconnect().await;
+        while tasks.join_next().await.is_some() {}
+        result
+    }
+
+    async fn connection_loop(
+        self: &Arc<Self>,
+        pipeline: &mpsc::Sender<PipelineEvent>,
+    ) -> Result<()> {
+        let delay = self.config.mumina.reconnect_delay;
+        loop {
+            if self.cancel.is_cancelled() {
+                return Ok(());
+            }
+            let connected = tokio::select! {
+                () = self.cancel.cancelled() => return Ok(()),
+                r = self.transport.connect() => r,
+            };
+            match connected {
+                Ok(events) => {
+                    info!("connected to Mumina");
+                    self.state.set_connected(true);
+                    self.event_loop(events, pipeline).await;
+                    self.state.set_connected(false);
+                    // Stale partial utterances must not survive a reconnect.
+                    let _ = pipeline.send(PipelineEvent::Reset).await;
+                }
+                Err(err) if err.is_fatal() => {
+                    error!(%err, "cannot connect to Mumina");
+                    return Err(err);
+                }
+                Err(err) => warn!(%err, "connection failed"),
+            }
+            if self.cancel.is_cancelled() {
+                return Ok(());
+            }
+            info!(delay_secs = delay.as_secs_f32(), "reconnecting");
+            tokio::select! {
+                () = self.cancel.cancelled() => return Ok(()),
+                () = tokio::time::sleep(delay) => {}
+            }
+        }
+    }
+
+    async fn event_loop(
+        self: &Arc<Self>,
+        mut events: mpsc::Receiver<TransportEvent>,
+        pipeline: &mpsc::Sender<PipelineEvent>,
+    ) {
+        loop {
+            let event = tokio::select! {
+                () = self.cancel.cancelled() => return,
+                e = events.recv() => match e {
+                    Some(e) => e,
+                    None => {
+                        warn!("transport event stream ended");
+                        return;
+                    }
+                },
+            };
+            match event {
+                TransportEvent::Voice { user, pcm } => {
+                    if self.state.listening()
+                        && pipeline
+                            .try_send(PipelineEvent::Voice { user, pcm })
+                            .is_err()
+                    {
+                        warn!("audio pipeline is behind; dropping a voice packet");
+                    }
+                }
+                TransportEvent::TextMessage { sender, body } => {
+                    let butler = self.clone();
+                    tokio::spawn(async move {
+                        crate::commands::text::handle(&butler, &sender, &body).await;
+                    });
+                }
+                TransportEvent::UserMoved { user, .. } => self.welcome(&user).await,
+                TransportEvent::UserJoined(_) => {}
+                TransportEvent::UserLeft(user) => {
+                    let _ = pipeline.send(PipelineEvent::RemoveUser(user.name)).await;
+                }
+                TransportEvent::Disconnected { reason } => {
+                    warn!(%reason, "disconnected from Mumina");
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Greet someone who moved into the bot's channel.
+    async fn welcome(&self, user: &User) {
+        if self.is_ignored(&user.name) || user.is_bot {
+            return;
+        }
+        let current = self.transport.current_channel().await;
+        if current.is_some() && current == user.channel_id {
+            self.speech.say(&format!("Tervetuloa {}", user.name));
+        }
+    }
+}

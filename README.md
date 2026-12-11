@@ -1,244 +1,193 @@
 # Mumina Butler 🎩
 
-A voice-activated AI butler for [Mumina](https://github.com/Swamper420/Mumina). It listens for a
-wake word, transcribes speech, answers with a local LLM, speaks back via TTS, and controls music,
-all on your own hardware.
+A voice-activated AI butler for [Mumina](https://github.com/Swamper420/Mumina), written in Rust.
+It listens for a wake word, transcribes speech, answers with a local LLM, speaks back through TTS,
+and runs the room's music, all on your own hardware.
 
-This is a fork of [Mumble-Butler](https://github.com/Swamper420/Mumble-Butler). It runs on Mumina
-by default and can still run on Mumble (`VOICE_BACKEND=mumble`).
-
-## How it connects to Mumina
-
-Mumina uses QUIC with Ed25519 bot identities, TOFU certificate pinning and Opus voice. The Butler
-does not reimplement that in Python. It starts Mumina's `mumina-bot-bridge` helper, which ships in
-the Mumina bot release tarball, and exchanges JSON lines with it over stdin/stdout. The protocol is
-documented in Mumina's `docs/BOTS.md` §5. `modules/mumina_link.py` wraps the helper in the same
-small API pymumble offered, so the rest of the bot works the same on either server.
-
-On Mumina, the Butler:
-- shows up with a **BOT** badge, and its voice/chat identity is a stable Ed25519 key in
-  `data/mumina/identity.key`;
-- ignores audio from other bots (`IGNORE_BOT_AUDIO=True`), so it never transcribes the music
-  bot's songs;
-- sends plain-text chat (Mumble's HTML replies are converted automatically);
-- uploads `?saysave` voicelines as chat attachments that everyone can play in the desktop client;
-- drives [`mumina-music-bot`](https://github.com/Swamper420/Mumina/blob/main/docs/BOTS.md)
-  instead of botamusique (see [Music Integration](#music-integration)).
+It is a single binary. Mumina's `mumina-bot` crate runs in-process (QUIC, Ed25519 bot identity,
+TOFU certificate pinning, Opus voice), and openWakeWord's ONNX models run natively through
+ONNX Runtime, without any helper process.
 
 ## Features
 
-| Category | Details |
+| | |
 |---|---|
-| 🎙️ **Speech-to-Text** | External REST STT API (`POST /api/v1/transcribe`) serving Whisper / CTranslate2 models (e.g. `RASMUS/whisper-large-v3-turbo-finnish-ct2`) |
-| 🔔 **Wake Word** | [openWakeWord](https://github.com/dscripka/openWakeWord) with real-time streaming detection |
-| 🧠 **LLM API** | External [Ollama](https://ollama.com) API with streaming responses, `think` control + thinking-tag stripping (LFM3/Qwen3/R1 ready) |
-| 🗣️ **Text-to-Speech** | OpenAI-compatible TTS API with custom voice selection and sentence-level streaming |
-| 🎵 **Music** | YouTube playback, LLM DJ recommendations with best-match iTunes resolution, history-aware dedup with variety, instant fast-path for named tracks — all via [botamusique](https://github.com/azlux/botamusique) |
-| 💬 **Dual Interface** | Full command set via both voice and Mumble text chat |
-| 🕒 **Hourly Reports** | Context-aware room status updates based on who's present and recent conversation |
-| ⏰ **Reminders** | Natural language spoken reminders (`remind me in 10 minutes about standup`) |
-| 🌐 **Web Search** | Live DuckDuckGo web search integration to answer questions with real-time up-to-date internet info |
+| 🔔 **Wake word** | openWakeWord ONNX models (`hey_jarvis` by default, custom models supported), per-speaker streams, consecutive-hit gating, **barge-in**: say the wake word while the bot talks to interrupt it. Without models, transcript `ACTIVATION_KEYWORDS` are used instead. |
+| 🎙️ **Speech-to-text** | External REST STT (`POST /api/v1/transcribe`, e.g. faster-whisper / CTranslate2 models) |
+| 🧠 **LLM** | Ollama `/api/chat` streaming with `think` control and `<think>` stripping; replies are spoken sentence by sentence for low latency |
+| 🗣️ **Text-to-speech** | External TTS (`POST /api/v1/tts`, `GET /api/v1/voices`), switchable voices, optional precached instant responses |
+| 🗺️ **Voice commands** | Instant bilingual (English/Finnish) triggers, plus LLM recovery of misheard or natural phrasing ("volumj 15", "a bit quieter", "muistuta puolen tunnin päästä …") |
+| 🎵 **Music** | Drives [`mumina-music-bot`](https://github.com/Swamper420/Mumina/blob/main/docs/BOTS.md) directly; LLM DJ whose picks are verified against iTunes / Deezer, a curated catalog, live Deezer discovery, artist cooldown and dislikes |
+| 🌐 **Web search** | DuckDuckGo results injected into answers that need live information |
+| ⏰ **Reminders & reports** | Spoken reminders; an hourly room status report |
+| 💬 **Chat** | Full `?` command set in Mumina text chat (plain text, attachments for `?saysave`) |
 
-## Quick Start (Mumina)
+## Requirements
+
+- Rust 1.90 or newer (`cargo`)
+- [ONNX Runtime](https://onnxruntime.ai) shared library (`libonnxruntime.so`) for the wake word.
+  On Arch: `pacman -S onnxruntime`; elsewhere point `ONNXRUNTIME_LIB_PATH` at the library. Without
+  it the bot still runs, in activation-keyword mode.
+- A Mumina server with bots allowed (`allow_bots = true`, the default)
+- Ollama, an STT server and a TTS server reachable over HTTP
+- Optional: `mumina-music-bot` in the same channel for music; `ffmpeg` only if
+  `TTS_RESPONSE_FORMAT` is not `wav`
+
+## Quick start
 
 ```bash
-# 1. Get mumina-bot-bridge (and optionally mumina-music-bot) from the Mumina
-#    bot release tarball, mumina-bot-linux-x86_64.tar.gz, or build it:
-#    cargo build --release -p mumina-bot --bin mumina-bot-bridge
-# 2. Install the Butler (Python 3.11, see below) and configure it
-uv sync
-cp .env.example .env   # set MUMINA_SERVER (invite URI), MUMINA_PASSWORD, MUMINA_BRIDGE_PATH
-# 3. Allow bots on the server: allow_bots = true in mumina-server.toml (the default)
-# 4. Run
-uv run python main.py
+cp .env.example .env     # set MUMINA_SERVER (invite URI), MUMINA_PASSWORD, service URLs
+ollama pull gemma4-e2b   # or any model; set OLLAMA_MODEL
+cargo build --release
+./target/release/mumina-butler
 ```
 
-The first connection needs the server certificate: use the invite URI
+The first connection needs the server certificate. Use the invite URI
 (`mumina://host:7474#sha256:...`) as `MUMINA_SERVER`, set `MUMINA_FINGERPRINT`, or set
-`MUMINA_TRUST_ON_FIRST_USE=True` once. The pin is saved to `data/mumina/known_servers.txt`. If the
-certificate, password or channel is wrong, the Butler exits with code 2 instead of retrying
-forever.
+`MUMINA_TRUST_ON_FIRST_USE=True` once. The pin is saved in `data/mumina/known_servers.txt` and the
+bot's identity key in `data/mumina/identity.key`.
 
-## Quick Start (Mumble)
+The wake word models (`melspectrogram.onnx`, `embedding_model.onnx`, `hey_jarvis_v0.1.onnx`) are
+downloaded into `data/wakeword/` on first start (`WAKEWORD_AUTO_DOWNLOAD=True`). Set
+`WAKEWORD_LIBRARY=none` to rely on activation keywords in transcripts only.
+
+Logging uses `RUST_LOG` (default `info`; e.g. `RUST_LOG=mumina_butler=debug`).
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Clean shutdown (SIGINT / SIGTERM) |
+| `2` | Fatal: invalid configuration, wrong password, certificate pin mismatch, unknown target channel. Retrying cannot help. |
+| `1` | Any other error |
+
+Transient disconnects never exit: the bot waits `MUMINA_RECONNECT_DELAY` seconds and reconnects.
+
+### systemd
+
+`mumina-butler.service` runs the release binary from `/home/kone/mumina-butler` and sets
+`RestartPreventExitStatus=2`, so systemd restarts the bot after crashes but not after fatal errors.
 
 ```bash
-# 1. Install (requires uv: https://docs.astral.sh/uv/ — Python 3.11 is pinned
-#    in .python-version because openwakeword's tflite-runtime dependency has
-#    no wheels for Python 3.12+)
-uv sync --extra mumble           # creates .venv and installs dependencies + pymumble
-# set VOICE_BACKEND=mumble in .env
-
-# also needed: ffmpeg, a running Mumble server
-
-# 2. Configure
-cp .env.example .env              # edit with your server details + Ollama settings
-
-# 3. Ensure Ollama is running and pull your preferred model
-ollama pull lfm3             # Liquid AI LFM3-1.7B (~1 GB, 256K context, recommended)
-# ollama run gemma4-e2b   # or any other Ollama model via OLLAMA_MODEL
-
-# 4. Run
-uv run python main.py
+cargo build --release
+sudo cp mumina-butler.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now mumina-butler
+journalctl -u mumina-butler -f
 ```
-
-## Architecture
-
-```
-main.py → MadnessBot (bot.py)
-├── MuminaConnection — Mumina via mumina-bot-bridge (or pymumble.Mumble on Mumble)
-├── Brain         — LLM inference, memory, music recommendations
-├── Ear           — External STT REST API client
-├── Voice         — External OpenAI-compatible TTS API
-├── AudioManager  — Voice activity detection & per-user buffering
-├── WakewordDetector — openWakeWord streaming detection
-├── VoiceHandler  — Voice command routing
-└── TextHandler   — Text chat command routing
-```
-
-**Async workers:** `tts_worker` (TTS queue → Mumble audio) · `audio_processing_worker` (voice clips → STT → command routing) · `hourly_report_worker` (periodic announcements)
 
 ## Commands
 
-### Voice (say the wake word first)
+### Voice
 
-| Command | Action |
+With wake word models, say the wake word ("hey jarvis") and then the command. In keyword mode,
+start the sentence with an activation keyword ("Obama, …"). Finnish works everywhere English does.
+
+| Say | Does |
 |---|---|
-| `<wake> <anything>` | Free-form LLM conversation |
-| `<wake> play <query>` / `queue <query>` | YouTube playback (concrete tracks play verbatim; moods like "something chill" or "jazz" go to the DJ instead) |
-| `<wake> music` | Random LLM-recommended song |
-| `<wake> recommend <vibe>` | Curated recommendation |
-| `<wake> more like this` / `surprise me` | Recommendation based on the last track / random pick |
-| `<wake> stop` / `skip` / `repeat <n>` | Playback control |
-| `<wake> volume <0-100>` / `mode <name>` | Volume & mode |
-| `<wake> search <query>` | Live web search query |
-| `<wake> remind me in <n> <unit> about <x>` | Spoken reminder |
-| `<wake> forget` / `status` / `ping` | Memory, status, connectivity |
-| `<wake> shut up` | Immediately stop speaking |
+| `<anything>` | Free-form LLM conversation (with web search when it needs live info) |
+| `play <song>` / `soita <kappale>` | Queue a concrete track (`!yplay`, or `!url` for links) |
+| `play something chill` / `soita jazzia` / `music` | Mood, genre or open requests go to the DJ |
+| `recommend <vibe>` / `suosittele …` | DJ pick |
+| `more like this` / `samanlaista` · `surprise me` / `yllätä` | Similar to the last track · random pick |
+| `stop` · `pause` · `resume` / `jatka` · `skip` / `seuraava` | Playback |
+| `volume 40` / `äänenvoimakkuus 40` · `louder` / `kovemmalle` · `quieter` / `hiljemmalle` | Volume (relative steps of 15) |
+| `repeat <n>` / `toista` · `mode one-shot / repeat / random` | Repeat and playback mode |
+| `file <name>` / `tiedosto` | Play from the music bot's local cache (`!local`) |
+| `remind me in 10 minutes to …` / `muistuta minua 10 minuutin kuluttua …` | Spoken reminder |
+| `forget` / `unohda` · `status` / `tilanne` · `ping` / `oletko siellä` | Memory, status, ping |
+| `shut up` / `ole hiljaa` | Stop speaking immediately (never sent to the LLM) |
 
-### Text Chat
+Short utterances that match no trigger (at most `VOICE_INTENT_LLM_MAX_WORDS` words) are classified
+by the LLM into one of the commands above, using structured JSON output. The result is accepted
+only if it clears `VOICE_INTENT_LLM_MIN_CONFIDENCE` and its arguments validate. Otherwise the
+utterance is answered as conversation.
 
-| Command | Action |
+### Text chat
+
+| Command | Does |
 |---|---|
-| `?help` | List commands |
-| `?status` | System health & uptime |
-| `?search <query>` | Real-time web search summary |
-| `?say <text>` | Speak arbitrary text |
-| `?voice <name>` | Change TTS voice |
-| `?prompt <text>` / `?prompt reset` | Dynamic system prompt |
-| `?memory` / `?forget` / `?undo` | Memory controls |
+| `?help` · `?status` · `?ping` | Command list · component health · pong |
+| `?search <query>` | Web search, summarized aloud |
+| `?say <text>` · `?saysave <text>` | Speak text · speak it and post it as a WAV attachment |
+| `?voice [name]` | List voices / switch the TTS voice |
+| `?prompt [text\|reset]` | Show / set / reset the system prompt |
+| `?memory` · `?forget` · `?undo` | Toggle memory · wipe it · drop the last exchange |
 | `?listen` | Toggle voice listening |
-| `?play` `?stop` `?pause` `?resume` `?skip` `?clear` `?queue` `?now` | Music controls (`?play` with a mood/genre routes to the DJ) |
-| `?volume <0-100>` / `?repeat <n>` / `?mode <name>` | Playback settings |
-| `?recommend <vibe> [count]` | LLM music recommendation (up to 5 tracks queued) |
-| `?surprise` / `?history` / `?dislike` | Random pick / recently played / skip + avoid last track |
-| `?ping` | Pong! |
+| `?remind [in] <n> <seconds\|minutes\|hours> [about] <message>` | Spoken reminder |
+| `?play <query\|url>` | Queue a track (moods and genres go to the DJ) |
+| `?recommend [vibe] [2-5]` · `?surprise` | DJ picks |
+| `?history` · `?dislike` | Recently played · skip and never recommend the current track again |
+| `?stop` `?pause` `?resume` `?skip` `?clear` `?queue` `?now` | Playback |
+| `?volume <0-100>` · `?repeat <n>` · `?mode <one-shot\|repeat\|random>` | Playback settings |
 
-### TTS Voices
+## Music
 
-Dynamic voice IDs fetched via external TTS REST API (`GET /api/v1/voices`). Switch active voice using `?voice <name>`.
+The Butler sends chat commands to `mumina-music-bot` running in the same channel:
+
+| Action | Command |
+|---|---|
+| Search and play / play a URL | `!yplay <query>` / `!url <url>` |
+| Local cached file | `!local <name>` |
+| Resume, pause, stop, skip, clear | `!play` `!pause` `!stop` `!skip` `!clear` |
+| Volume, now playing, queue | `!volume <0-100>` `!np` `!queue` |
+| Repeat off / one / all, shuffle | `!repeat off` `!repeat one` `!repeat all` `!shuffle` |
+
+Recommendations never invent songs. LLM suggestions are kept only if iTunes or Deezer confirms
+them. They are mixed with live Deezer discovery (curated playlists and related artists) and the
+curated catalog in `data/music_catalog.toml`, which you can edit. Picks avoid recent tracks, recent
+artists (`RECOMMENDER_ARTIST_COOLDOWN`) and disliked tracks. History lives in
+`data/music_history.json` and dislikes in `data/music_dislikes.json`.
 
 ## Configuration
 
-All settings via `.env` or environment variables. See [config.py](config.py) for defaults.
+Everything is read once at startup from the environment and `.env`; invalid values exit with
+code 2. [`.env.example`](.env.example) lists every variable with its default and a short
+explanation. The groups are:
 
-<details>
-<summary><strong>Full variable reference</strong></summary>
+| Group | Variables |
+|---|---|
+| Mumina | `MUMINA_SERVER`, `MUMINA_PASSWORD`, `MUMINA_FINGERPRINT`, `MUMINA_TRUST_ON_FIRST_USE`, `MUMINA_DATA_DIR`, `MUMINA_BOT_USERNAME`, `MUMINA_TARGET_CHANNEL`, `MUMINA_IGNORED_USERS`, `MUMINA_BITRATE_KBPS`, `MUMINA_RECONNECT_DELAY`, `IGNORE_BOT_AUDIO` |
+| LLM | `OLLAMA_HOST`, `OLLAMA_MODEL`, `LLM_DISABLE_THINKING`, `OLLAMA_THINK`, `OLLAMA_THINK_BUFFER`, `LLM_TEMPERATURE`, `LLM_TOP_K`, `LLM_TOP_P`, `LLM_REPEAT_PENALTY`, `LLM_REPEAT_LAST_N`, `LLM_MAX_TOKENS`, `LLM_CONTEXT_SIZE`, `LLM_MAX_HISTORY`, `OLLAMA_KEEP_ALIVE`, `OLLAMA_TIMEOUT`, `OLLAMA_CONNECT_TIMEOUT`, `MEMORY_ENABLED`, `SYSTEM_PROMPT` |
+| Web search | `WEB_SEARCH_ENABLED`, `WEB_SEARCH_MAX_RESULTS` |
+| STT | `STT_API_URL`, `STT_BEAM_SIZE`, `STT_VAD_FILTER`, `STT_WORD_TIMESTAMPS`, `STT_INITIAL_PROMPT`, `STT_TIMEOUT` |
+| TTS | `TTS_API_URL`, `TTS_VOICE`, `TTS_LANGUAGE`, `TTS_SPEED`, `TTS_NUM_STEP`, `TTS_GUIDANCE_SCALE`, `TTS_RESPONSE_FORMAT`, `TTS_SEED`, `TTS_TIMEOUT` |
+| Wake word | `WAKEWORD_LIBRARY`, `WAKEWORD_MODEL_DIR`, `WAKEWORD_BUILTIN_MODELS`, `WAKEWORD_MODEL_PATHS`, `WAKEWORD_AUTO_DOWNLOAD`, `WAKEWORD_THRESHOLD`, `WAKEWORD_CONSECUTIVE_HITS`, `WAKEWORD_BARGE_IN`, `ONNXRUNTIME_LIB_PATH`, `ACTIVATION_KEYWORDS`, `SHUTUP_KEYWORDS` |
+| Voice intents | `VOICE_INTENT_LLM_ENABLED`, `VOICE_INTENT_LLM_MAX_WORDS`, `VOICE_INTENT_LLM_MIN_CONFIDENCE` |
+| Audio | `SILENCE_THRESHOLD`, `MIN_AUDIO_LENGTH`, `MAX_AUDIO_BUFFER_SECONDS`, `POLL_RATE`, `CHIME_FILE` |
+| Fast audio | `FAST_AUDIO_RESPONSES_ENABLED`, `FAST_AUDIO_CACHE_DIR`, `FAST_WAKEWORD_RESPONSES`, `FAST_ACTION_<CATEGORY>` |
+| Misc | `HOURLY_REPORT_ENABLED`, `SAYSAVE_SAVE_DIR` |
+| Music | `MUSIC_CATALOG_FILE`, `MUSIC_HISTORY_FILE`, `MUSIC_DISLIKES_FILE`, `RECOMMENDER_MAX_HISTORY`, `RECOMMENDER_ARTIST_COOLDOWN`, `RECOMMENDER_ITUNES_LIMIT`, `RECOMMENDER_ITUNES_TIMEOUT`, `RECOMMENDER_USE_DEEZER`, `RECOMMENDER_NUM_CANDIDATES`, `RECOMMENDER_LLM_TOKENS`, `RECOMMENDER_LLM_TEMPERATURE`, `RECOMMENDER_SHUFFLE`, `RECOMMENDER_CACHE_TTL`, `RECOMMENDER_VERIFY_CACHE_SIZE`, `RECOMMENDER_FALLBACK_TRACKS` |
 
-| Variable | Default | Description |
-|---|---|---|
-| **Backend** | | |
-| `VOICE_BACKEND` | `mumina` | `mumina` or `mumble` |
-| `MUSIC_BOT` | `mumina` (`botamusique` on Mumble) | Which music bot's chat commands to send |
-| `IGNORE_BOT_AUDIO` | `True` | Never transcribe audio from users flagged as bots (Mumina) |
-| **Connection (both)** — `MUMINA_*` wins, `MUMBLE_*` is the fallback | | |
-| `MUMINA_BOT_USERNAME` / `MUMBLE_BOT_USERNAME` | `Obama` | Bot display name |
-| `MUMINA_TARGET_CHANNEL` / `MUMBLE_TARGET_CHANNEL` | `General` | Channel to join |
-| `MUMINA_IGNORED_USERS` / `MUMBLE_IGNORED_USERS` | `YoMusicBot,MusicBot` | Comma-separated ignore list |
-| `MUMINA_RECONNECT_DELAY` / `MUMBLE_RECONNECT_DELAY` | `5` | Reconnect delay (seconds) |
-| **Mumina** | | |
-| `MUMINA_SERVER` | `127.0.0.1:7474` | `host:port` or invite URI `mumina://host:7474#sha256:...` |
-| `MUMINA_PASSWORD` | (`MUMBLE_PASSWORD`) | Server password (passed to the bridge via its environment, never argv) |
-| `MUMINA_FINGERPRINT` | | Expected certificate fingerprint `sha256:...` |
-| `MUMINA_TRUST_ON_FIRST_USE` | `False` | Pin an unknown certificate on first connect |
-| `MUMINA_BRIDGE_PATH` | `mumina-bot-bridge` | Path to the bridge binary |
-| `MUMINA_DATA_DIR` | `data/mumina` | Bot identity key + pinned servers |
-| `MUMINA_BITRATE_KBPS` | `64` | Opus bitrate of the Butler's voice (16–128) |
-| **Mumble** | | |
-| `MUMBLE_SERVER_IP` | `127.0.0.1` | Mumble server address |
-| `MUMBLE_SERVER_PORT` | `64738` | Server port |
-| `MUMBLE_PASSWORD` | | Server password |
-| `MUMBLE_BANDWIDTH` | `64000` | Outgoing audio bandwidth (bps) |
-| **LLM** | | |
-| `OLLAMA_HOST` | `http://localhost:11434` | Ollama API endpoint address |
-| `OLLAMA_MODEL` | `gemma4-e2b` | Ollama model name (`lfm3`, `qwen3:8b`, `deepseek-r1:8b`, …) |
-| `LLM_DISABLE_THINKING` | `True` | Send `"think": false` to Ollama; strip `<think>` blocks from outputs |
-| `OLLAMA_THINK` | | Explicit think override (`true`/`false`/`low`/`medium`/`high`/`max`); empty = derived from `LLM_DISABLE_THINKING` |
-| `LLM_TOP_K` / `LLM_TOP_P` / `LLM_REPEAT_PENALTY` | | Sampling overrides (LFM3 defaults to `top_k=50`, `repeat_penalty=1.1` when empty) |
-| `LLM_MAX_TOKENS` | `1024` | Max tokens per response |
-| `LLM_CONTEXT_SIZE` | `2000` | Context window size (LFM3 supports up to 256K — raise if you have RAM/VRAM) |
-| **Speech Recognition** | | |
-| `STT_API_URL` | `http://localhost:8001` | STT REST API endpoint URL (`POST /api/v1/transcribe`) |
-| `STT_BEAM_SIZE` | `5` | Beam size for search decoding |
-| `STT_VAD_FILTER` | `True` | Enable VAD silence filtering |
-| `STT_WORD_TIMESTAMPS` | `False` | Include word-level timestamps |
-| `STT_INITIAL_PROMPT` | | Context or style prompt for transcription |
-| `STT_TIMEOUT` | `15` | Request timeout in seconds |
-| **Wake Word** | | |
-| `WAKEWORD_LIBRARY` | `openwakeword` | Wake word engine |
-| `WAKEWORD_MODEL_PATHS` | | Comma-separated custom model paths |
-| `WAKEWORD_BUILTIN_MODELS` | `hey_jarvis` | Builtin openWakeWord models |
-| `WAKEWORD_THRESHOLD` | `0.5` | Detection threshold |
-| `ACTIVATION_KEYWORDS` | `obama,opama,opal,opa` | Keyword fallback list |
-| **TTS & Voice API** | | |
-| `TTS_API_URL` | `http://localhost:8000` | Base URL for external TTS server (`POST /api/v1/tts`) |
-| `TTS_VOICE` | `mieto_fi` | Default voice identifier |
-| `TTS_LANGUAGE` | `fi` | Target TTS synthesis language |
-| `TTS_SPEED` | `1.0` | Speech playback rate multiplier |
-| `TTS_NUM_STEP` | `32` | Diffusion synthesis step count |
-| `TTS_GUIDANCE_SCALE` | `2.0` | Guidance scale multiplier |
-| `TTS_RESPONSE_FORMAT` | `wav` | Returned audio format |
-| `TTS_SEED` | `42` | Random seed for synthesis reproducible output |
-| `TTS_TIMEOUT` | `30` | Request timeout in seconds |
-| **Audio** | | |
-| `SILENCE_THRESHOLD` | `0.5` | Silence gap to end clip (seconds) |
-| `MIN_AUDIO_LENGTH` | `0.3` | Minimum clip length (seconds) |
-| `POLL_RATE` | `0.1` | Audio poll interval (seconds) |
-| `CHIME_FILE` | `chime.wav` | Activation chime sound |
-| **Other** | | |
-| `MEMORY_ENABLED` | `True` | Conversation memory |
-| `SYSTEM_PROMPT` | *(see config.py)* | LLM system prompt |
-| `MUSIC_HISTORY_FILE` | `data/music_history.json` | Recommendation history |
-| `RECOMMENDER_MAX_HISTORY` | `50` | Max history entries |
-| `RECOMMENDER_ITUNES_LIMIT` | `5` | iTunes candidates scored per query |
-| `RECOMMENDER_ITUNES_TIMEOUT` | `5` | iTunes request timeout (seconds) |
-| `RECOMMENDER_NUM_CANDIDATES` | `5` | LLM DJ candidates per recommendation |
-| `RECOMMENDER_LLM_TOKENS` | `400` | Max tokens for the DJ prompt |
-| `RECOMMENDER_LLM_TEMPERATURE` | `0.8` | DJ creativity |
-| `RECOMMENDER_SHUFFLE` | `True` | Vary picks instead of always the first candidate |
-| `RECOMMENDER_CACHE_TTL` | `3600` | iTunes verification cache TTL (seconds) |
+## Architecture
 
-</details>
+```text
+main.rs            config, tracing, SIGINT/SIGTERM, exit codes
+bot/               Butler context, reconnect supervisor, speech queue (interruption),
+                   audio pipeline, reminders and hourly report, production wiring
+transport/         MuminaTransport trait; native mumina-bot implementation; test fake
+audio/             48 kHz PCM, WAV, resampling, VAD buffering, openWakeWord (ONNX)
+services/          STT, TTS, Ollama LLM, DuckDuckGo search (each behind a trait)
+brain/             system prompt, bounded conversation memory, reply streaming
+music/             mumina-music-bot commands, catalog, verifier, discovery, history, DJ
+commands/          text commands, voice routing, two-tier intent classifier
+```
 
-## Music Integration
+Every external side effect sits behind a trait (`MuminaTransport`, `SttClient`, `TtsClient`,
+`LlmClient`, `WebSearcher`, `WakeWordDetector`, `TrackVerifier`, `TrackDiscovery`, `HistoryStore`,
+`VoiceIntentClassifier`), so all behaviour is tested offline. [AGENTS.md](AGENTS.md) is the
+architectural contract.
 
-On **Mumina**, run `mumina-music-bot` in the same channel. The Butler sends it chat commands. Most
-botamusique commands are the same; the rest are translated (`modules/mumina_music.py`):
-
-| Butler action | botamusique | mumina-music-bot |
-|---|---|---|
-| play a search / a URL | `!yplay q` | `!yplay q` / `!url <url>` |
-| pause / resume / stop / skip / clear | `!pause` `!play` `!stop` `!skip` `!clear` | same |
-| volume / now playing / queue | `!volume n` `!np` `!queue` | same |
-| local file | `!file name` | `!local name` (its song cache) |
-| repeat *n* times | `!repeat n` | `!repeat one` (`!repeat off` for 0) |
-| mode one-shot / repeat / random | `!mode …` | `!repeat off` / `!repeat all` / `!shuffle` |
-| radio | `!radio name` | `!url <stream url>` only; named stations and `autoplay` mode are unsupported, and the Butler says so in chat |
-
-On **Mumble**, run [botamusique](https://github.com/azlux/botamusique) in the same channel
-(`MUSIC_BOT=botamusique`, the default there).
-
-## Tests
+## Development
 
 ```bash
-uv run pytest tests/
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all-targets
+cargo build --release
 ```
+
+The tests need no network or servers. HTTP services are mocked with `wiremock`, and the bot is
+exercised end to end over an in-memory `FakeTransport`. One extra test checks the real
+openWakeWord models against recorded speech and runs only when `MUMINA_BUTLER_OWW_DIR` points at a
+directory containing the models.

@@ -8,10 +8,13 @@ Type=simple
 User=kone
 Group=kone
 WorkingDirectory=/home/kone/mumina-butler
-Environment=PYTHONUNBUFFERED=1
-ExecStart=/home/kone/mumina-butler/.venv/bin/python main.py
+# Built with: cargo build --release
+ExecStart=/home/kone/mumina-butler/target/release/mumina-butler
+Environment=RUST_LOG=info
 Restart=on-failure
 RestartSec=5
+# Exit code 2 = fatal (bad config, wrong password, certificate pin mismatch, unknown
+# channel): restarting cannot help, so systemd must not retry.
 RestartPreventExitStatus=2
 
 [Install]

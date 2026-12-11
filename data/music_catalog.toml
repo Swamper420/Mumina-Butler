@@ -1,0 +1,1298 @@
+# Curated real-song catalog for the Mumina Butler DJ. Every track is a real, released song.
+
+# Exploration seed tags weighted higher (x3.5) for random / surprise picks.
+favorite_seed_tags = ["alt pop", "digicore", "glitchpop", "hyperpop", "pop punk"]
+
+# Variety angles injected into LLM DJ prompts so it doesn't repeat cliches.
+variety_directives = [
+    "Avoid overly cliché top-10 karaoke staples; include a mix of beloved hits and great deep cuts.",
+    "Lean toward tracks with strong rhythm and groove, mixing different eras.",
+    "Include at least two artists from outside the US/UK if they fit the vibe.",
+    "Span multiple decades (e.g., 70s/80s/90s/2000s/2010s/2020s) rather than sticking to one year.",
+    "Pick distinct artists for every single track—never repeat an artist.",
+    "Balance iconic favorites with critically acclaimed cult classics.",
+    "Focus on atmospheric, well-produced tracks that sound great in a voice chat room.",
+    "Surprise the listeners with fresh, interesting picks that still clearly fit the vibe.",
+]
+
+# Finnish and casual mood/genre synonyms mapped to catalog tags & search queries.
+[expansions]
+"rento" = ["chill", "relaxing", "downtempo"]
+"rentoa" = ["chill", "relaxing", "downtempo"]
+"rauhallinen" = ["chill", "ambient", "relaxing"]
+"rauhallista" = ["chill", "ambient", "relaxing"]
+"hevi" = ["heavy metal", "metal"]
+"heviä" = ["heavy metal", "metal"]
+"metallia" = ["metal", "heavy metal"]
+"rokkia" = ["rock", "classic rock"]
+"poppia" = ["pop", "dance pop"]
+"klassinen" = ["classical", "piano"]
+"klassista" = ["classical", "piano"]
+"iskelmä" = ["iskelma", "finnish pop"]
+"iskelma" = ["iskelma", "finnish pop"]
+"suomirock" = ["suomirock", "finnish rock"]
+"suomipop" = ["suomipop", "finnish pop"]
+"suomirap" = ["suomirap", "finnish hip hop"]
+"suomi" = ["finnish", "suomirock", "suomipop"]
+"suomalaista" = ["finnish", "suomirock", "suomipop"]
+"finnish" = ["suomipop", "suomirock", "finnish"]
+"finnish music" = ["suomipop", "suomirock", "finnish"]
+"finnish rock" = ["suomirock", "finnish rock"]
+"finnish pop" = ["suomipop", "finnish pop"]
+"finnish rap" = ["suomirap", "finnish rap"]
+"finnish metal" = ["finnish metal", "suomimetalli"]
+"bile" = ["party", "dance", "upbeat"]
+"bilemusiikkia" = ["party", "dance", "edm"]
+"surullinen" = ["melancholy", "sad", "acoustic"]
+"surullista" = ["melancholy", "sad", "acoustic"]
+"iloinen" = ["happy", "upbeat", "funk"]
+"iloista" = ["happy", "upbeat", "funk"]
+"treeni" = ["workout", "energetic"]
+"treenimusiikkia" = ["workout", "energetic"]
+"koodaus" = ["coding", "focus", "synthwave", "lofi"]
+"työ" = ["focus", "chill", "lofi"]
+"yö" = ["night", "synthwave", "chill"]
+"sad" = ["melancholy", "acoustic", "indie"]
+"study" = ["focus", "lofi", "chill", "ambient"]
+"work" = ["focus", "coding", "chill"]
+"gym" = ["workout", "energetic", "metal", "hip hop"]
+"drive" = ["driving", "synthwave", "rock"]
+"late night" = ["night", "chill", "synthwave"]
+"lofi" = ["lofi", "chill", "beats"]
+"lo-fi" = ["lofi", "chill", "beats"]
+"dnb" = ["drum and bass", "dnb", "electronic"]
+"rap" = ["hip hop", "rap"]
+"edm" = ["electronic", "house", "edm"]
+"hyperpop" = ["hyperpop", "glitchpop", "digicore", "electronic"]
+"glitchpop" = ["glitchpop", "hyperpop", "electronic"]
+"digicore" = ["digicore", "hyperpop", "glitchpop"]
+"pc music" = ["pc music", "hyperpop", "electronic"]
+"alt pop" = ["alt pop", "indie", "synthpop"]
+"pop punk" = ["pop punk", "punk", "rock"]
+
+# Diverse exploration seeds for open / random / 'surprise me' requests.
+[[seeds]]
+query = "70s funk soul groove"
+vibe = "70s funk and soul groove"
+tag = "funk"
+
+[[seeds]]
+query = "80s synthpop new wave"
+vibe = "80s synthpop and new wave"
+tag = "80s"
+
+[[seeds]]
+query = "90s alternative rock"
+vibe = "90s alternative rock classics"
+tag = "90s"
+
+[[seeds]]
+query = "french house electronic"
+vibe = "French house and electronic grooves"
+tag = "house"
+
+[[seeds]]
+query = "synthwave retrowave night"
+vibe = "Late-night synthwave and retrowave"
+tag = "synthwave"
+
+[[seeds]]
+query = "chillhop lofi jazz beats"
+vibe = "Chill lofi and jazz-hop beats"
+tag = "lofi"
+
+[[seeds]]
+query = "classic jazz saxophone"
+vibe = "Smooth classic jazz"
+tag = "jazz"
+
+[[seeds]]
+query = "indie rock 2000s"
+vibe = "2000s indie rock favorites"
+tag = "indie"
+
+[[seeds]]
+query = "classic hip hop 90s"
+vibe = "Golden-era 90s hip-hop"
+tag = "hip hop"
+
+[[seeds]]
+query = "neo soul r&b groove"
+vibe = "Warm neo-soul and R&B"
+tag = "soul"
+
+[[seeds]]
+query = "disco classics dance"
+vibe = "Upbeat disco and dance floor classics"
+tag = "disco"
+
+[[seeds]]
+query = "downtempo trip hop"
+vibe = "Atmospheric downtempo and trip-hop"
+tag = "chill"
+
+[[seeds]]
+query = "nordic indie pop"
+vibe = "Nordic indie and pop gems"
+tag = "nordic"
+
+[[seeds]]
+query = "finnish rock classics"
+vibe = "Finnish rock essentials"
+tag = "finnish"
+
+[[seeds]]
+query = "city pop 80s japan"
+vibe = "Retro 80s Japanese city pop"
+tag = "city pop"
+
+[[seeds]]
+query = "post punk revival"
+vibe = "Driving post-punk and dark indie"
+tag = "post punk"
+
+[[seeds]]
+query = "psychedelic rock groove"
+vibe = "Psychedelic rock and dreamy grooves"
+tag = "indie"
+
+[[seeds]]
+query = "drum and bass liquid"
+vibe = "Energetic drum and bass"
+tag = "dnb"
+
+[[seeds]]
+query = "acoustic indie folk"
+vibe = "Warm acoustic indie folk"
+tag = "folk"
+
+[[seeds]]
+query = "blues rock guitar"
+vibe = "Gritty blues rock guitar"
+tag = "blues"
+
+[[seeds]]
+query = "progressive house melodic"
+vibe = "Melodic progressive house"
+tag = "electronic"
+
+[[seeds]]
+query = "heavy metal classics"
+vibe = "Classic heavy metal anthems"
+tag = "metal"
+
+[[seeds]]
+query = "symphonic melodic metal"
+vibe = "Nordic melodic metal"
+tag = "metal"
+
+[[seeds]]
+query = "reggae roots classic"
+vibe = "Laid-back roots reggae"
+tag = "reggae"
+
+[[seeds]]
+query = "ambient electronic focus"
+vibe = "Atmospheric ambient electronic"
+tag = "ambient"
+
+[[seeds]]
+query = "britpop 90s rock"
+vibe = "90s Britpop anthems"
+tag = "90s"
+
+[[seeds]]
+query = "punk rock classics"
+vibe = "High-energy punk rock"
+tag = "punk"
+
+[[seeds]]
+query = "modern pop dance"
+vibe = "Fresh upbeat dance-pop"
+tag = "pop"
+
+[[seeds]]
+query = "classic rock driving"
+vibe = "Open-road classic rock"
+tag = "classic rock"
+
+[[seeds]]
+query = "piano neoclassical chill"
+vibe = "Peaceful neoclassical piano"
+tag = "classical"
+
+[[seeds]]
+query = "grunge 90s seattle"
+vibe = "Raw 90s grunge"
+tag = "90s"
+
+[[seeds]]
+query = "bossa nova jazz"
+vibe = "Breezy bossa nova and jazz"
+tag = "jazz"
+
+[[seeds]]
+query = "hyperpop glitchpop electronic"
+vibe = "Hyperpop and glitchpop"
+tag = "hyperpop"
+
+[[seeds]]
+query = "ninajirachi underscores hyperpop club"
+vibe = "Modern hyperpop and club electronics"
+tag = "glitchpop"
+
+[[seeds]]
+query = "digicore pc music pop"
+vibe = "Experimental digicore and PC Music"
+tag = "digicore"
+
+[[seeds]]
+query = "hayley williams paramore alt pop"
+vibe = "Alt-pop and indie rock"
+tag = "alt pop"
+
+[[seeds]]
+query = "indie pop synthpop female vocalists"
+vibe = "Modern indie-pop and synthpop"
+tag = "alt pop"
+
+[[seeds]]
+query = "pop punk alternative rock 2000s"
+vibe = "Pop-punk and alt-rock"
+tag = "pop punk"
+
+# Tracks tagged "favorite" get boosted weighting in selection.
+[[tracks]]
+artist = "Queen"
+title = "Bohemian Rhapsody"
+tags = ["70s", "anthem", "classic rock", "epic", "rock"]
+
+[[tracks]]
+artist = "Fleetwood Mac"
+title = "Dreams"
+tags = ["70s", "chill", "classic rock", "mellow", "rock"]
+
+[[tracks]]
+artist = "Eagles"
+title = "Hotel California"
+tags = ["70s", "classic rock", "guitar", "rock"]
+
+[[tracks]]
+artist = "Toto"
+title = "Africa"
+tags = ["80s", "classic", "pop", "rock", "upbeat"]
+
+[[tracks]]
+artist = "David Bowie"
+title = "Heroes"
+tags = ["70s", "anthem", "classic rock", "rock", "uplifting"]
+
+[[tracks]]
+artist = "Pink Floyd"
+title = "Wish You Were Here"
+tags = ["70s", "acoustic", "chill", "classic rock", "melancholy", "rock"]
+
+[[tracks]]
+artist = "Led Zeppelin"
+title = "Immigrant Song"
+tags = ["70s", "classic rock", "energetic", "rock", "workout"]
+
+[[tracks]]
+artist = "Dire Straits"
+title = "Sultans of Swing"
+tags = ["70s", "classic rock", "groovy", "guitar", "rock"]
+
+[[tracks]]
+artist = "Creedence Clearwater Revival"
+title = "Fortunate Son"
+tags = ["60s", "classic rock", "energetic", "rock"]
+
+[[tracks]]
+artist = "The Rolling Stones"
+title = "Paint It Black"
+tags = ["60s", "classic rock", "dark", "energetic", "rock"]
+
+[[tracks]]
+artist = "Tom Petty"
+title = "Free Fallin'"
+tags = ["80s", "chill", "classic rock", "driving", "rock"]
+
+[[tracks]]
+artist = "Bruce Springsteen"
+title = "Dancing in the Dark"
+tags = ["80s", "driving", "rock", "upbeat"]
+
+[[tracks]]
+artist = "Talking Heads"
+title = "Once in a Lifetime"
+tags = ["80s", "funk", "groovy", "new wave", "rock"]
+
+[[tracks]]
+artist = "The Police"
+title = "Message in a Bottle"
+tags = ["70s", "energetic", "new wave", "rock"]
+
+[[tracks]]
+artist = "R.E.M."
+title = "Losing My Religion"
+tags = ["90s", "alternative", "melancholy", "rock"]
+
+[[tracks]]
+artist = "Radiohead"
+title = "Paranoid Android"
+tags = ["90s", "alternative", "art rock", "indie", "rock"]
+
+[[tracks]]
+artist = "Nirvana"
+title = "Come As You Are"
+tags = ["90s", "alternative", "grunge", "rock"]
+
+[[tracks]]
+artist = "Foo Fighters"
+title = "Everlong"
+tags = ["90s", "alternative", "anthem", "energetic", "rock"]
+
+[[tracks]]
+artist = "Red Hot Chili Peppers"
+title = "Scar Tissue"
+tags = ["90s", "alternative", "chill", "driving", "rock"]
+
+[[tracks]]
+artist = "Arctic Monkeys"
+title = "Do I Wanna Know?"
+tags = ["alternative", "groovy", "indie", "night", "rock"]
+
+[[tracks]]
+artist = "The Strokes"
+title = "Reptilia"
+tags = ["2000s", "energetic", "indie", "rock"]
+
+[[tracks]]
+artist = "Tame Impala"
+title = "The Less I Know the Better"
+tags = ["funk", "groovy", "indie", "pop", "psychedelic"]
+
+[[tracks]]
+artist = "MGMT"
+title = "Electric Feel"
+tags = ["electronic", "groovy", "indie", "pop", "upbeat"]
+
+[[tracks]]
+artist = "Phoenix"
+title = "1901"
+tags = ["2000s", "driving", "indie", "pop", "upbeat"]
+
+[[tracks]]
+artist = "The Killers"
+title = "Mr. Brightside"
+tags = ["2000s", "anthem", "energetic", "indie", "party", "rock"]
+
+[[tracks]]
+artist = "Oasis"
+title = "Don't Look Back in Anger"
+tags = ["90s", "anthem", "britpop", "rock"]
+
+[[tracks]]
+artist = "Blur"
+title = "Song 2"
+tags = ["90s", "britpop", "energetic", "rock", "workout"]
+
+[[tracks]]
+artist = "Pixies"
+title = "Where Is My Mind?"
+tags = ["80s", "alternative", "chill", "indie", "rock"]
+
+[[tracks]]
+artist = "The Smiths"
+title = "There Is a Light That Never Goes Out"
+tags = ["80s", "indie", "melancholy", "rock"]
+
+[[tracks]]
+artist = "Interpol"
+title = "Obstacle 1"
+tags = ["2000s", "dark", "indie", "post punk", "rock"]
+
+[[tracks]]
+artist = "Muse"
+title = "Knights of Cydonia"
+tags = ["alternative", "energetic", "epic", "rock", "workout"]
+
+[[tracks]]
+artist = "Gorillaz"
+title = "Feel Good Inc."
+tags = ["2000s", "alternative", "electronic", "groovy", "hip hop"]
+
+[[tracks]]
+artist = "Vampire Weekend"
+title = "A-Punk"
+tags = ["energetic", "happy", "indie", "upbeat"]
+
+[[tracks]]
+artist = "Mac DeMarco"
+title = "Chamber of Reflection"
+tags = ["chill", "indie", "lofi", "melancholy", "night"]
+
+[[tracks]]
+artist = "Khruangbin"
+title = "Time (You and I)"
+tags = ["chill", "focus", "funk", "groovy", "indie"]
+
+[[tracks]]
+artist = "Kavinsky"
+title = "Nightcall"
+tags = ["80s", "chill", "driving", "electronic", "night", "synthwave"]
+
+[[tracks]]
+artist = "The Midnight"
+title = "Sunset"
+tags = ["80s", "driving", "electronic", "nostalgic", "synthwave"]
+
+[[tracks]]
+artist = "College"
+title = "A Real Hero"
+tags = ["chill", "driving", "electronic", "night", "synthwave"]
+
+[[tracks]]
+artist = "Timecop1983"
+title = "On the Run"
+tags = ["chill", "coding", "electronic", "focus", "night", "synthwave"]
+
+[[tracks]]
+artist = "FM-84"
+title = "Running in the Night"
+tags = ["80s", "driving", "synthwave", "upbeat"]
+
+[[tracks]]
+artist = "Gunship"
+title = "Tech Noir"
+tags = ["80s", "dark", "electronic", "night", "synthwave"]
+
+[[tracks]]
+artist = "Carpenter Brut"
+title = "Turbo Killer"
+tags = ["dark", "electronic", "energetic", "synthwave", "workout"]
+
+[[tracks]]
+artist = "Com Truise"
+title = "Brokendate"
+tags = ["chill", "coding", "electronic", "focus", "synthwave"]
+
+[[tracks]]
+artist = "New Order"
+title = "Blue Monday"
+tags = ["80s", "dance", "electronic", "new wave", "synthpop"]
+
+[[tracks]]
+artist = "Depeche Mode"
+title = "Enjoy the Silence"
+tags = ["80s", "90s", "dark", "electronic", "synthpop"]
+
+[[tracks]]
+artist = "Tears for Fears"
+title = "Everybody Wants to Rule the World"
+tags = ["80s", "classic", "driving", "pop", "synthpop"]
+
+[[tracks]]
+artist = "a-ha"
+title = "Take On Me"
+tags = ["80s", "party", "pop", "synthpop", "upbeat"]
+
+[[tracks]]
+artist = "Daft Punk"
+title = "One More Time"
+tags = ["dance", "electronic", "house", "party", "upbeat"]
+
+[[tracks]]
+artist = "Daft Punk"
+title = "Veridis Quo"
+tags = ["chill", "coding", "electronic", "focus", "night"]
+
+[[tracks]]
+artist = "Justice"
+title = "D.A.N.C.E."
+tags = ["dance", "electronic", "house", "party", "upbeat"]
+
+[[tracks]]
+artist = "Darude"
+title = "Sandstorm"
+tags = ["edm", "electronic", "energetic", "finnish", "party", "trance", "workout"]
+
+[[tracks]]
+artist = "Deadmau5"
+title = "Strobe"
+tags = ["coding", "electronic", "focus", "house", "night", "progressive"]
+
+[[tracks]]
+artist = "Disclosure"
+title = "Latch"
+tags = ["dance", "electronic", "groovy", "house", "pop"]
+
+[[tracks]]
+artist = "Moderat"
+title = "Bad Kingdom"
+tags = ["dark", "electronic", "focus", "night", "techno"]
+
+[[tracks]]
+artist = "Bicep"
+title = "Glue"
+tags = ["breakbeat", "chill", "coding", "electronic", "house", "night"]
+
+[[tracks]]
+artist = "Fred again.."
+title = "Delilah (pull me out of this)"
+tags = ["dance", "electronic", "energetic", "house", "upbeat"]
+
+[[tracks]]
+artist = "Pendulum"
+title = "Propane Nightmares"
+tags = ["dnb", "drum and bass", "electronic", "energetic", "workout"]
+
+[[tracks]]
+artist = "Chase & Status"
+title = "Baddadan"
+tags = ["dnb", "drum and bass", "electronic", "energetic", "party"]
+
+[[tracks]]
+artist = "The Chemical Brothers"
+title = "Block Rockin' Beats"
+tags = ["90s", "big beat", "electronic", "energetic", "workout"]
+
+[[tracks]]
+artist = "The Prodigy"
+title = "Breathe"
+tags = ["90s", "dark", "electronic", "energetic", "workout"]
+
+[[tracks]]
+artist = "Röyksopp"
+title = "Eple"
+tags = ["chill", "coding", "downtempo", "electronic", "nordic"]
+
+[[tracks]]
+artist = "Avicii"
+title = "Levels"
+tags = ["edm", "electronic", "house", "party", "upbeat"]
+
+[[tracks]]
+artist = "M83"
+title = "Midnight City"
+tags = ["driving", "electronic", "indie", "night", "synthpop", "upbeat"]
+
+[[tracks]]
+artist = "Bonobo"
+title = "Kerala"
+tags = ["chill", "coding", "downtempo", "electronic", "focus"]
+
+[[tracks]]
+artist = "Tycho"
+title = "A Walk"
+tags = ["ambient", "chill", "coding", "electronic", "focus", "relaxing"]
+
+[[tracks]]
+artist = "Nujabes"
+title = "Feather"
+tags = ["chill", "coding", "focus", "hip hop", "jazz", "lofi", "relaxing"]
+
+[[tracks]]
+artist = "J Dilla"
+title = "Don't Cry"
+tags = ["beats", "chill", "coding", "hip hop", "lofi"]
+
+[[tracks]]
+artist = "Boards of Canada"
+title = "Dayvan Cowboy"
+tags = ["ambient", "chill", "coding", "electronic", "focus"]
+
+[[tracks]]
+artist = "Air"
+title = "La Femme d'Argent"
+tags = ["chill", "downtempo", "electronic", "night", "relaxing"]
+
+[[tracks]]
+artist = "Massive Attack"
+title = "Teardrop"
+tags = ["90s", "chill", "melancholy", "night", "trip hop"]
+
+[[tracks]]
+artist = "Portishead"
+title = "Glory Box"
+tags = ["90s", "chill", "night", "soul", "trip hop"]
+
+[[tracks]]
+artist = "Zero 7"
+title = "In the Waiting Line"
+tags = ["chill", "downtempo", "mellow", "relaxing"]
+
+[[tracks]]
+artist = "Four Tet"
+title = "Two Thousand and Seventeen"
+tags = ["ambient", "chill", "coding", "electronic", "focus"]
+
+[[tracks]]
+artist = "Aphex Twin"
+title = "Xtal"
+tags = ["90s", "ambient", "chill", "coding", "electronic", "focus"]
+
+[[tracks]]
+artist = "Brian Eno"
+title = "An Ending (Ascent)"
+tags = ["ambient", "chill", "focus", "relaxing", "sleep"]
+
+[[tracks]]
+artist = "Emancipator"
+title = "Soon It Will Be Cold Enough to Build Fires"
+tags = ["chill", "coding", "downtempo", "focus", "relaxing"]
+
+[[tracks]]
+artist = "Thievery Corporation"
+title = "Lebanese Blonde"
+tags = ["chill", "downtempo", "groovy", "relaxing"]
+
+[[tracks]]
+artist = "Floating Points"
+title = "Silhouettes (I, II & III)"
+tags = ["chill", "electronic", "focus", "jazz"]
+
+[[tracks]]
+artist = "Miles Davis"
+title = "So What"
+tags = ["chill", "classic", "focus", "jazz", "relaxing"]
+
+[[tracks]]
+artist = "Dave Brubeck"
+title = "Take Five"
+tags = ["chill", "classic", "focus", "groovy", "jazz"]
+
+[[tracks]]
+artist = "John Coltrane"
+title = "Blue Train"
+tags = ["classic", "cool", "jazz"]
+
+[[tracks]]
+artist = "Herbie Hancock"
+title = "Chameleon"
+tags = ["70s", "funk", "groovy", "jazz"]
+
+[[tracks]]
+artist = "Kamasi Washington"
+title = "Truth"
+tags = ["chill", "focus", "jazz", "modern"]
+
+[[tracks]]
+artist = "Nina Simone"
+title = "Feeling Good"
+tags = ["blues", "classic", "jazz", "soul"]
+
+[[tracks]]
+artist = "Bill Withers"
+title = "Lovely Day"
+tags = ["70s", "chill", "happy", "soul", "upbeat"]
+
+[[tracks]]
+artist = "Marvin Gaye"
+title = "What's Going On"
+tags = ["70s", "chill", "classic", "groovy", "soul"]
+
+[[tracks]]
+artist = "Stevie Wonder"
+title = "Superstition"
+tags = ["70s", "funk", "groovy", "party", "soul", "upbeat"]
+
+[[tracks]]
+artist = "Earth, Wind & Fire"
+title = "September"
+tags = ["70s", "disco", "funk", "happy", "party", "upbeat"]
+
+[[tracks]]
+artist = "Chic"
+title = "Le Freak"
+tags = ["70s", "dance", "disco", "funk", "party"]
+
+[[tracks]]
+artist = "Jamiroquai"
+title = "Virtual Insanity"
+tags = ["90s", "funk", "groovy", "pop", "soul"]
+
+[[tracks]]
+artist = "Vulfpeck"
+title = "Dean Town"
+tags = ["funk", "groovy", "instrumental", "upbeat"]
+
+[[tracks]]
+artist = "Anderson .Paak"
+title = "Come Down"
+tags = ["funk", "groovy", "hip hop", "soul", "upbeat"]
+
+[[tracks]]
+artist = "B.B. King"
+title = "The Thrill Is Gone"
+tags = ["blues", "classic", "guitar", "melancholy"]
+
+[[tracks]]
+artist = "Gary Clark Jr."
+title = "Bright Lights"
+tags = ["blues", "energetic", "guitar", "rock"]
+
+[[tracks]]
+artist = "Amy Winehouse"
+title = "Back to Black"
+tags = ["2000s", "melancholy", "pop", "soul"]
+
+[[tracks]]
+artist = "Leon Bridges"
+title = "Smooth Sailin'"
+tags = ["chill", "groovy", "relaxing", "soul"]
+
+[[tracks]]
+artist = "OutKast"
+title = "Ms. Jackson"
+tags = ["2000s", "classic", "groovy", "hip hop", "rap"]
+
+[[tracks]]
+artist = "A Tribe Called Quest"
+title = "Can I Kick It?"
+tags = ["90s", "chill", "groovy", "hip hop", "jazz", "rap"]
+
+[[tracks]]
+artist = "Nas"
+title = "N.Y. State of Mind"
+tags = ["90s", "classic", "hip hop", "rap"]
+
+[[tracks]]
+artist = "Wu-Tang Clan"
+title = "C.R.E.A.M."
+tags = ["90s", "classic", "hip hop", "rap"]
+
+[[tracks]]
+artist = "Kendrick Lamar"
+title = "Money Trees"
+tags = ["chill", "hip hop", "modern", "night", "rap"]
+
+[[tracks]]
+artist = "MF DOOM"
+title = "Rapp Snitch Knishes"
+tags = ["groovy", "hip hop", "rap", "underground"]
+
+[[tracks]]
+artist = "Beastie Boys"
+title = "Sabotage"
+tags = ["90s", "energetic", "hip hop", "rock", "workout"]
+
+[[tracks]]
+artist = "Dr. Dre"
+title = "Still D.R.E."
+tags = ["90s", "classic", "driving", "hip hop", "rap"]
+
+[[tracks]]
+artist = "Run The Jewels"
+title = "Legend Has It"
+tags = ["energetic", "hip hop", "rap", "workout"]
+
+[[tracks]]
+artist = "Tyler, The Creator"
+title = "EARFQUAKE"
+tags = ["hip hop", "modern", "pop", "soul"]
+
+[[tracks]]
+artist = "Mobb Deep"
+title = "Shook Ones, Pt. II"
+tags = ["90s", "classic", "dark", "hip hop", "rap"]
+
+[[tracks]]
+artist = "J. Cole"
+title = "No Role Modelz"
+tags = ["driving", "hip hop", "modern", "rap"]
+
+[[tracks]]
+artist = "ABBA"
+title = "Dancing Queen"
+tags = ["70s", "disco", "happy", "nordic", "party", "pop", "upbeat"]
+
+[[tracks]]
+artist = "Michael Jackson"
+title = "Billie Jean"
+tags = ["80s", "classic", "dance", "groovy", "pop"]
+
+[[tracks]]
+artist = "Prince"
+title = "Purple Rain"
+tags = ["80s", "classic", "melancholy", "pop", "rock"]
+
+[[tracks]]
+artist = "Dua Lipa"
+title = "Levitating"
+tags = ["dance", "disco", "modern", "party", "pop", "upbeat"]
+
+[[tracks]]
+artist = "The Weeknd"
+title = "Blinding Lights"
+tags = ["80s", "driving", "night", "pop", "synthwave", "upbeat"]
+
+[[tracks]]
+artist = "Robyn"
+title = "Dancing On My Own"
+tags = ["dance", "electronic", "melancholy", "nordic", "pop"]
+
+[[tracks]]
+artist = "Carly Rae Jepsen"
+title = "Run Away With Me"
+tags = ["dance", "happy", "pop", "upbeat"]
+
+[[tracks]]
+artist = "Bruno Mars"
+title = "Uptown Funk"
+tags = ["dance", "funk", "party", "pop", "upbeat"]
+
+[[tracks]]
+artist = "Sade"
+title = "Smooth Operator"
+tags = ["80s", "chill", "jazz", "pop", "relaxing", "soul"]
+
+[[tracks]]
+artist = "Tatsuro Yamashita"
+title = "Ride on Time"
+tags = ["80s", "city pop", "funk", "groovy", "pop", "upbeat"]
+
+[[tracks]]
+artist = "Miki Matsubara"
+title = "Mayonaka no Door / Stay With Me"
+tags = ["80s", "chill", "city pop", "night", "pop"]
+
+[[tracks]]
+artist = "Metallica"
+title = "Master of Puppets"
+tags = ["80s", "energetic", "heavy metal", "metal", "workout"]
+
+[[tracks]]
+artist = "Black Sabbath"
+title = "Paranoid"
+tags = ["70s", "energetic", "heavy metal", "metal", "rock"]
+
+[[tracks]]
+artist = "Iron Maiden"
+title = "The Trooper"
+tags = ["80s", "energetic", "heavy metal", "metal", "workout"]
+
+[[tracks]]
+artist = "System of a Down"
+title = "Chop Suey!"
+tags = ["2000s", "energetic", "metal", "rock", "workout"]
+
+[[tracks]]
+artist = "Tool"
+title = "Schism"
+tags = ["dark", "focus", "metal", "progressive", "rock"]
+
+[[tracks]]
+artist = "Gojira"
+title = "Stranded"
+tags = ["dark", "energetic", "heavy metal", "metal", "workout"]
+
+[[tracks]]
+artist = "Nightwish"
+title = "Nemo"
+tags = ["epic", "finnish", "metal", "symphonic metal"]
+
+[[tracks]]
+artist = "Children of Bodom"
+title = "Are You Dead Yet?"
+tags = ["energetic", "finnish", "heavy metal", "metal", "workout"]
+
+[[tracks]]
+artist = "Amorphis"
+title = "House of Sleep"
+tags = ["finnish", "melodic", "metal", "rock"]
+
+[[tracks]]
+artist = "Judas Priest"
+title = "Painkiller"
+tags = ["90s", "energetic", "heavy metal", "metal", "workout"]
+
+[[tracks]]
+artist = "Rammstein"
+title = "Sonne"
+tags = ["energetic", "industrial", "metal", "workout"]
+
+[[tracks]]
+artist = "Eppu Normaali"
+title = "Murheellisten laulujen maa"
+tags = ["classic", "finnish", "rock", "suomirock"]
+
+[[tracks]]
+artist = "HIM"
+title = "Join Me in Death"
+tags = ["90s", "finnish", "gothic", "melancholy", "rock"]
+
+[[tracks]]
+artist = "The Rasmus"
+title = "In the Shadows"
+tags = ["2000s", "energetic", "finnish", "rock"]
+
+[[tracks]]
+artist = "Apulanta"
+title = "Teit meistä kauniin"
+tags = ["finnish", "punk", "rock", "suomirock"]
+
+[[tracks]]
+artist = "Haloo Helsinki!"
+title = "Maailman toisella puolen"
+tags = ["finnish", "pop", "rock", "suomipop", "upbeat"]
+
+[[tracks]]
+artist = "PMMP"
+title = "Rusketusraidat"
+tags = ["finnish", "party", "pop", "suomipop", "upbeat"]
+
+[[tracks]]
+artist = "Dingo"
+title = "Autiotalo"
+tags = ["80s", "classic", "finnish", "pop", "suomirock"]
+
+[[tracks]]
+artist = "Leevi and the Leavings"
+title = "Pohjois-Karjala"
+tags = ["classic", "finnish", "rock", "suomirock"]
+
+[[tracks]]
+artist = "CMX"
+title = "Ruoste"
+tags = ["finnish", "melancholy", "rock", "suomirock"]
+
+[[tracks]]
+artist = "JVG"
+title = "Ikuinen vappu"
+tags = ["finnish", "party", "rap", "suomirap", "upbeat"]
+
+[[tracks]]
+artist = "Käärijä"
+title = "Cha Cha Cha"
+tags = ["electronic", "energetic", "finnish", "metal", "party", "rap"]
+
+[[tracks]]
+artist = "Behm"
+title = "Hei rakas"
+tags = ["chill", "finnish", "melancholy", "pop", "suomipop"]
+
+[[tracks]]
+artist = "Rauli Badding Somerjoki"
+title = "Paratiisi"
+tags = ["chill", "classic", "finnish", "iskelma"]
+
+[[tracks]]
+artist = "Katri Helena"
+title = "Anna mulle tähtitaivas"
+tags = ["classic", "finnish", "iskelma", "pop"]
+
+[[tracks]]
+artist = "Hector"
+title = "Lumi teki enkelin eteiseen"
+tags = ["classic", "finnish", "folk", "melancholy"]
+
+[[tracks]]
+artist = "Fleet Foxes"
+title = "White Winter Hymnal"
+tags = ["acoustic", "chill", "folk", "indie"]
+
+[[tracks]]
+artist = "Bon Iver"
+title = "Holocene"
+tags = ["acoustic", "chill", "folk", "indie", "melancholy", "relaxing"]
+
+[[tracks]]
+artist = "Nick Drake"
+title = "Pink Moon"
+tags = ["70s", "acoustic", "chill", "folk", "relaxing"]
+
+[[tracks]]
+artist = "Johnny Cash"
+title = "Ring of Fire"
+tags = ["classic", "country", "upbeat"]
+
+[[tracks]]
+artist = "Chris Stapleton"
+title = "Tennessee Whiskey"
+tags = ["blues", "chill", "country", "soul"]
+
+[[tracks]]
+artist = "Bob Marley & The Wailers"
+title = "Three Little Birds"
+tags = ["chill", "classic", "happy", "reggae", "relaxing"]
+
+[[tracks]]
+artist = "Toots & The Maytals"
+title = "54-46 Was My Number"
+tags = ["groovy", "reggae", "ska", "upbeat"]
+
+[[tracks]]
+artist = "José González"
+title = "Heartbeats"
+tags = ["acoustic", "chill", "folk", "nordic", "relaxing"]
+
+[[tracks]]
+artist = "Simon & Garfunkel"
+title = "The Sound of Silence"
+tags = ["60s", "acoustic", "classic", "folk", "melancholy"]
+
+[[tracks]]
+artist = "Claude Debussy"
+title = "Clair de Lune"
+tags = ["chill", "classical", "focus", "piano", "relaxing", "sleep"]
+
+[[tracks]]
+artist = "Ludovico Einaudi"
+title = "Nuvole Bianche"
+tags = ["chill", "classical", "focus", "melancholy", "piano"]
+
+[[tracks]]
+artist = "Max Richter"
+title = "On the Nature of Daylight"
+tags = ["ambient", "classical", "focus", "melancholy"]
+
+[[tracks]]
+artist = "Hans Zimmer"
+title = "Time"
+tags = ["classical", "coding", "epic", "focus", "soundtrack"]
+
+[[tracks]]
+artist = "Joe Hisaishi"
+title = "One Summer's Day"
+tags = ["chill", "focus", "piano", "relaxing", "soundtrack"]
+
+[[tracks]]
+artist = "Yann Tiersen"
+title = "Comptine d'un autre été, l'après-midi"
+tags = ["chill", "classical", "focus", "piano", "soundtrack"]
+
+[[tracks]]
+artist = "The Clash"
+title = "London Calling"
+tags = ["70s", "classic", "energetic", "punk", "rock"]
+
+[[tracks]]
+artist = "Ramones"
+title = "Blitzkrieg Bop"
+tags = ["70s", "energetic", "party", "punk", "rock"]
+
+[[tracks]]
+artist = "Green Day"
+title = "Basket Case"
+tags = ["90s", "energetic", "punk", "rock"]
+
+[[tracks]]
+artist = "The Offspring"
+title = "Self Esteem"
+tags = ["90s", "energetic", "punk", "rock"]
+
+[[tracks]]
+artist = "Ninajirachi"
+title = "iPod Touch"
+tags = ["favorite", "club", "dance", "electronic", "energetic", "glitchpop", "hyperpop", "modern"]
+
+[[tracks]]
+artist = "Ninajirachi"
+title = "All I Am"
+tags = ["favorite", "club", "electronic", "glitchpop", "hyperpop", "modern", "upbeat"]
+
+[[tracks]]
+artist = "Ninajirachi"
+title = "Delete"
+tags = ["favorite", "club", "electronic", "energetic", "glitchpop", "hyperpop", "party"]
+
+[[tracks]]
+artist = "underscores"
+title = "Locals (Girls like us)"
+tags = ["favorite", "electronic", "glitchpop", "hyperpop", "indie", "modern", "rock"]
+
+[[tracks]]
+artist = "underscores"
+title = "Spoiled Little Brat"
+tags = ["favorite", "digicore", "electronic", "energetic", "glitchpop", "hyperpop", "punk"]
+
+[[tracks]]
+artist = "underscores"
+title = "Cops and robbers"
+tags = ["favorite", "electronic", "hyperpop", "indie", "modern", "rock"]
+
+[[tracks]]
+artist = "Jane Remover"
+title = "Lips"
+tags = ["favorite", "digicore", "electronic", "hyperpop", "indie", "modern", "shoegaze"]
+
+[[tracks]]
+artist = "Frost Children"
+title = "FLATLINE"
+tags = ["favorite", "club", "electronic", "energetic", "glitchpop", "hyperpop", "party"]
+
+[[tracks]]
+artist = "100 gecs"
+title = "money machine"
+tags = ["favorite", "electronic", "energetic", "glitchpop", "hyperpop", "party"]
+
+[[tracks]]
+artist = "SOPHIE"
+title = "Immaterial"
+tags = ["favorite", "dance", "electronic", "hyperpop", "pc music", "pop", "upbeat"]
+
+[[tracks]]
+artist = "Charli xcx"
+title = "Vroom Vroom"
+tags = ["favorite", "club", "electronic", "hyperpop", "party", "pc music", "pop"]
+
+[[tracks]]
+artist = "Porter Robinson"
+title = "Cheerleader"
+tags = ["favorite", "electronic", "energetic", "hyperpop", "indie", "pop", "upbeat"]
+
+[[tracks]]
+artist = "Madeon"
+title = "All My Friends"
+tags = ["favorite", "electronic", "house", "modern", "pop", "upbeat"]
+
+[[tracks]]
+artist = "Flume"
+title = "Never Be Like You"
+tags = ["favorite", "chill", "electronic", "future bass", "modern", "pop"]
+
+[[tracks]]
+artist = "Magdalena Bay"
+title = "Image"
+tags = ["favorite", "electronic", "groovy", "indie", "modern", "pop", "synthpop"]
+
+[[tracks]]
+artist = "Kero Kero Bonito"
+title = "Flamingo"
+tags = ["favorite", "happy", "hyperpop", "indie", "pop", "upbeat"]
+
+[[tracks]]
+artist = "Bladee"
+title = "Be Nice 2 Me"
+tags = ["favorite", "cloud rap", "digicore", "electronic", "hyperpop", "nordic"]
+
+[[tracks]]
+artist = "Ecco2k"
+title = "Peroxide"
+tags = ["favorite", "chill", "cloud rap", "electronic", "hyperpop", "nordic"]
+
+[[tracks]]
+artist = "brakence"
+title = "caffeine"
+tags = ["favorite", "digicore", "electronic", "energetic", "glitchpop", "hyperpop"]
+
+[[tracks]]
+artist = "glaive"
+title = "astrid"
+tags = ["favorite", "digicore", "electronic", "energetic", "hyperpop", "pop"]
+
+[[tracks]]
+artist = "Oklou"
+title = "god's chariots"
+tags = ["favorite", "ambient", "chill", "electronic", "hyperpop", "pop"]
+
+[[tracks]]
+artist = "horsegiirL"
+title = "My Barn My Rules"
+tags = ["favorite", "club", "electronic", "energetic", "hyperpop", "party"]
+
+[[tracks]]
+artist = "Hayley Williams"
+title = "Simmer"
+tags = ["favorite", "alt pop", "alternative", "dark", "indie", "modern", "pop"]
+
+[[tracks]]
+artist = "Hayley Williams"
+title = "Dead Horse"
+tags = ["favorite", "alt pop", "indie", "modern", "pop", "upbeat"]
+
+[[tracks]]
+artist = "Hayley Williams"
+title = "Cinnamon"
+tags = ["favorite", "alt pop", "groovy", "indie", "modern", "pop"]
+
+[[tracks]]
+artist = "Paramore"
+title = "Hard Times"
+tags = ["favorite", "80s", "alt pop", "indie", "pop", "rock", "upbeat"]
+
+[[tracks]]
+artist = "Paramore"
+title = "Misery Business"
+tags = ["favorite", "2000s", "energetic", "pop punk", "punk", "rock"]
+
+[[tracks]]
+artist = "Paramore"
+title = "Still into You"
+tags = ["favorite", "happy", "pop", "pop punk", "rock", "upbeat"]
+
+[[tracks]]
+artist = "Paramore"
+title = "Running Out of Time"
+tags = ["favorite", "alt pop", "funk", "indie", "modern", "rock"]
+
+[[tracks]]
+artist = "Caroline Polachek"
+title = "So Hot You're Hurting My Feelings"
+tags = ["favorite", "alt pop", "indie", "modern", "pop", "synthpop"]
+
+[[tracks]]
+artist = "Rina Sawayama"
+title = "XS"
+tags = ["favorite", "alt pop", "energetic", "modern", "pop", "rock"]
+
+[[tracks]]
+artist = "CHVRCHES"
+title = "The Mother We Share"
+tags = ["favorite", "alt pop", "electronic", "indie", "synthpop", "upbeat"]
+
+[[tracks]]
+artist = "Phoebe Bridgers"
+title = "Motion Sickness"
+tags = ["favorite", "alt pop", "indie", "melancholy", "rock"]
+
+[[tracks]]
+artist = "Japanese Breakfast"
+title = "Be Sweet"
+tags = ["favorite", "alt pop", "groovy", "indie", "synthpop", "upbeat"]
+
+[[tracks]]
+artist = "Alvvays"
+title = "Archie, Marry Me"
+tags = ["favorite", "alt pop", "chill", "indie", "rock"]
+
+[[tracks]]
+artist = "Wet Leg"
+title = "Chaise Longue"
+tags = ["favorite", "indie", "modern", "post punk", "rock", "upbeat"]
+
+[[tracks]]
+artist = "Wolf Alice"
+title = "Don't Delete the Kisses"
+tags = ["favorite", "alt pop", "indie", "rock", "shoegaze"]
+
+[[tracks]]
+artist = "beabadoobee"
+title = "Talk"
+tags = ["favorite", "alternative", "energetic", "indie", "modern", "rock"]
+
+[[tracks]]
+artist = "Soccer Mommy"
+title = "circle the drain"
+tags = ["favorite", "90s", "alt pop", "indie", "rock"]
+
+[[tracks]]
+artist = "St. Vincent"
+title = "Los Ageless"
+tags = ["favorite", "alt pop", "electronic", "indie", "rock"]
+
+[[tracks]]
+artist = "Metric"
+title = "Help I'm Alive"
+tags = ["favorite", "energetic", "indie", "rock", "synthpop"]
+
+[[tracks]]
+artist = "Yeah Yeah Yeahs"
+title = "Maps"
+tags = ["favorite", "2000s", "indie", "melancholy", "rock"]
+
+[[tracks]]
+artist = "Olivia Rodrigo"
+title = "good 4 u"
+tags = ["favorite", "alt pop", "energetic", "pop", "pop punk", "rock"]

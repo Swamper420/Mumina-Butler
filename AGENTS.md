@@ -43,12 +43,15 @@ Mumina-Butler/
 │   ├── lib.rs                   # Module exports for integration tests
 │   ├── config.rs                # Typed, validated Config loaded once from env/.env
 │   ├── error.rs                 # Domain error enum (distinguishing Fatal vs Transient)
+│   ├── util.rs                  # Poison-tolerant locking, whitespace / spoken-text cleanup
 │   ├── bot/
 │   │   ├── mod.rs               # Bot orchestrator, reconnect loop, task supervision
 │   │   ├── state.rs             # Shared runtime state (listening, voice_id, speech_gen, transcripts)
-│   │   ├── speech.rs            # TTS queue worker, chime, fast precached audio, interruption
-│   │   ├── scheduler.rs         # Reminders & hourly room status reports
-│   │   └── audio_pipeline.rs    # Incoming PCM -> AudioManager -> WakeWord -> STT -> VoiceRouter
+│   │   ├── speech.rs            # TTS queue worker, chime / fast acks, interruption, reply streaming
+│   │   ├── fast_audio.rs        # Precached fast audio responses (disk cache per TTS voice)
+│   │   ├── scheduler.rs         # Reminders, hourly room status reports, fast-audio precaching
+│   │   ├── audio_pipeline.rs    # Incoming PCM -> AudioManager -> WakeWord -> STT -> VoiceRouter
+│   │   └── setup.rs             # Production wiring of real clients from Config
 │   ├── transport/
 │   │   ├── mod.rs               # MuminaTransport trait, TransportEvent, User/Channel types
 │   │   ├── native.rs            # In-process `mumina-bot` crate implementation
@@ -57,21 +60,27 @@ Mumina-Butler/
 │   │   ├── mod.rs               # PCM constants (48 kHz mono i16), WAV encode/decode, resampling
 │   │   ├── buffer.rs            # Per-user ring/clip buffer with max-length cap
 │   │   ├── manager.rs           # VAD / silence-threshold segmentation & bot-audio filtering
-│   │   └── wakeword.rs          # WakeWordDetector trait + `ort` openWakeWord implementation
+│   │   ├── wakeword.rs          # WakeWordDetector trait + StreamingDetector (48k->16k, hit gating)
+│   │   └── oww.rs               # `ort` openWakeWord models (melspec -> embedding -> classifier), downloads
 │   ├── services/
 │   │   ├── mod.rs
 │   │   ├── stt.rs               # SttClient trait + HTTP multipart client (`POST /api/v1/transcribe`)
 │   │   ├── tts.rs               # TtsClient trait + HTTP client (`POST /api/v1/tts`, `GET /api/v1/voices`)
 │   │   ├── llm.rs               # LlmClient trait + Ollama streaming client (think control + tag stripping)
+│   │   ├── think.rs             # Pure <think> stripping, reply cleanup, sentence chunking
 │   │   └── search.rs            # WebSearcher trait + DuckDuckGo HTML client + search heuristic
 │   ├── brain/
 │   │   ├── mod.rs               # Conversation memory, system prompt, prompt/response orchestration
 │   │   └── memory.rs            # Bounded conversation history, undo, reset, toggle
 │   ├── music/
 │   │   ├── mod.rs               # Direct `mumina-music-bot` command builder (`!yplay`, `!url`, `!local`, etc.)
+│   │   ├── track.rs             # Track type + pure normalization / matching / junk filtering
 │   │   ├── catalog.rs           # Loads & queries `data/music_catalog.toml`
 │   │   ├── verifier.rs          # TrackVerifier trait + iTunes & Deezer clients with TTL cache
+│   │   ├── discovery.rs         # TrackDiscovery trait: Deezer playlists, related artists, search
 │   │   ├── history.rs           # HistoryStore trait + JSON persistence (history, dislikes, artist cooldown)
+│   │   ├── dj.rs                # Pure LLM DJ prompt building + tolerant reply parsing
+│   │   ├── select.rs            # Diversity-aware selection (tiers, weighted shuffle, unique artists)
 │   │   └── recommender.rs       # DJ recommendation coordinator (Catalog + DjLlm + Verifier + HistoryStore)
 │   └── commands/
 │       ├── mod.rs               # Shared bilingual EN/FI music-intent classification & command context
@@ -79,10 +88,14 @@ Mumina-Butler/
 │       ├── text.rs              # `?help`, `?status`, `?say`, `?saysave`, `?voice`, `?play`, `?recommend`, etc.
 │       └── voice.rs             # Wake-word stripping, shut-up fast path, bilingual voice command routing
 └── tests/
+    ├── common/mod.rs            # Shared fakes (LLM, STT, TTS, search, verifier, discovery, wake scorer) + bot harness
     ├── command_routing.rs       # End-to-end text & voice command tests over FakeTransport
     ├── audio_pipeline.rs        # VAD, bot-audio ignore, wakeword -> STT -> TTS flow
     ├── recommender.rs           # Catalog, cooldown, dislike, iTunes/Deezer mock verification
-    └── music_commands.rs        # Direct mumina-music-bot command formatting tests
+    ├── music_commands.rs        # Direct mumina-music-bot command formatting tests
+    ├── services.rs              # wiremock STT / TTS / Ollama / DuckDuckGo / Brain tests
+    ├── wakeword_models.rs       # Real openWakeWord ONNX parity test (only with MUMINA_BUTLER_OWW_DIR)
+    └── fixtures/                # Recorded speech for the wake word model test
 ```
 
 ### 2.2 Concurrency & Lifecycle Model
@@ -122,6 +135,7 @@ Every external side effect MUST live behind an `async_trait` (or native async tr
 - Load `.env` via `dotenvy` (optional if file is absent) and parse into a strongly typed `Config` struct once at startup.
 - **No `MUMBLE_*` env variables, no `VOICE_BACKEND`, no `MUSIC_BOT`, no `MUMINA_BRIDGE_PATH`.**
 - Preserve existing `MUMINA_*`, `OLLAMA_*`, `LLM_*`, `STT_*`, `TTS_*`, `WAKEWORD_*`, `ACTIVATION_KEYWORDS`, `SHUTUP_KEYWORDS`, `FAST_AUDIO_*`, `SILENCE_THRESHOLD`, `MIN_AUDIO_LENGTH`, `MAX_AUDIO_BUFFER_SECONDS`, `HOURLY_REPORT_ENABLED`, `SAYSAVE_SAVE_DIR`, `WEB_SEARCH_*`, and `RECOMMENDER_*` variable names and defaults where they still apply, plus `WAKEWORD_BARGE_IN` (default `true`) for wake-word interruption and `VOICE_INTENT_LLM_ENABLED`, `VOICE_INTENT_LLM_MAX_WORDS`, and `VOICE_INTENT_LLM_MIN_CONFIDENCE` for Tier 2 misheard/natural-command recovery.
+- Rust-rewrite additions: `WAKEWORD_MODEL_DIR` (ONNX model directory, default `data/wakeword`), `WAKEWORD_AUTO_DOWNLOAD` (fetch missing openWakeWord models on startup, default `true`), `WAKEWORD_LIBRARY=none` (keyword-only mode), `ONNXRUNTIME_LIB_PATH` (explicit `libonnxruntime.so`; ONNX Runtime is loaded dynamically), `MUSIC_CATALOG_FILE` (default `data/music_catalog.toml`), `MUSIC_DISLIKES_FILE`, `RECOMMENDER_ARTIST_COOLDOWN`, `RECOMMENDER_USE_DEEZER`, `RECOMMENDER_VERIFY_CACHE_SIZE`.
 - Validate invariants in `Config::from_env()` (e.g., bitrate range 16..=128, non-empty server/username, positive timeouts) and return `ButlerError::FatalConfig` (exit code 2) on invalid config.
 - Never mutate global config at runtime. Runtime-mutable settings (active TTS voice, listening toggle, memory toggle, dynamic system prompt) live in `BotState` (`Arc<RwLock<...>>` or atomics).
 
@@ -152,6 +166,8 @@ Prefer well-maintained, mainstream crates and avoid unnecessary bloat:
 | Config & text | `dotenvy`, `regex`, `chrono`, `rand`, `scraper` (or lightweight HTML parsing for DuckDuckGo) |
 | Testing | `tokio::test`, `wiremock` (HTTP service mocks), `tempfile` |
 
+> **Finding (Phase 2)**: `mumina-bot` exposes a library target (`mumina_bot::Bot`, tokio-based, Ed25519 identity + TOFU `known_servers.txt` handled by the crate). It is pinned by git `rev` in `Cargo.toml` together with `mumina-client-core` (for `ClientError` classification); `ort` and `reqwest` versions are unified with Mumina's.
+>
 > **Note on `mumina-bot` crate**: Before writing `src/transport/native.rs`, inspect the upstream `mumina-bot` repository/crate API (Cargo features, public types, async runtime expectations, Ed25519 identity & TOFU storage). If `mumina-bot` does not expose a library target yet or requires a specific feature flag, document the exact finding and surface it cleanly rather than hacking around it.
 
 ---

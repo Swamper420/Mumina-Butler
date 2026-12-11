@@ -1,0 +1,69 @@
+[package]
+name = "mumina-butler"
+version = "0.2.0"
+description = "Voice-activated AI butler for Mumina: wake word, speech-to-text, LLM chat, TTS and an LLM DJ."
+edition = "2024"
+rust-version = "1.90"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[features]
+default = []
+# Exposes the in-memory `FakeTransport` and other test doubles to integration tests.
+test-utils = []
+
+[dependencies]
+# Native Mumina client, embedded in-process. Pinned to the v6.7.2 release commit.
+mumina-bot = { git = "https://github.com/Swamper420/Mumina", rev = "5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178" }
+# Only for `ClientError` (fatal vs transient classification of connect failures).
+mumina-client-core = { git = "https://github.com/Swamper420/Mumina", rev = "5faa9cf4d10bf2f3ce8e084f6e0e4fa02de90178" }
+
+anyhow = "1"
+async-trait = "0.1"
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+dotenvy = "0.15"
+futures = "0.3"
+hound = "3.5"
+# Same feature set as Mumina's own `ort` use so both resolve to one build (ONNX Runtime is
+# loaded dynamically at runtime: `libonnxruntime.so`).
+ort = { version = "2.0.0-rc.10", default-features = false, features = ["std", "load-dynamic"] }
+rand = "0.8"
+regex = "1"
+# reqwest + rustls with the `ring` provider, matching Mumina (no aws-lc / NASM toolchain).
+reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "stream", "form", "query", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+toml = { version = "0.8", features = ["preserve_order"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+unicode-normalization = "0.1"
+url = "2"
+
+[dev-dependencies]
+mumina-butler = { path = ".", features = ["test-utils"] }
+tempfile = "3"
+wiremock = "0.6"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

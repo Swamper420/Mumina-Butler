@@ -1,0 +1,379 @@
+//! [`MuminaTransport`] over the in-process `mumina-bot` crate (QUIC, Opus, Ed25519 identity,
+//! TOFU certificate pinning in `MUMINA_DATA_DIR/known_servers.txt`).
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+
+use async_trait::async_trait;
+use mumina_bot::{Bot, BotConfig, BotError, BotEvent, PeerInfo, ServerTarget};
+use mumina_client_core::ClientError;
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tracing::{info, warn};
+
+use super::{ChannelId, MuminaTransport, SessionId, TransportEvent, User, prepare_chat};
+use crate::audio::{f32_to_i16, i16_to_f32};
+use crate::config::MuminaConfig;
+use crate::error::{ButlerError, Result};
+use crate::util::lock;
+
+type Peers = Arc<Mutex<HashMap<SessionId, User>>>;
+
+pub struct NativeTransport {
+    config: MuminaConfig,
+    bot: RwLock<Option<Arc<Bot>>>,
+    peers: Peers,
+    pump: Mutex<Option<JoinHandle<()>>>,
+    connected: Arc<AtomicBool>,
+}
+
+impl NativeTransport {
+    /// Validate the server address / invite URI up front (a bad one is a fatal config error).
+    pub fn new(config: MuminaConfig) -> Result<Self> {
+        parse_server(&config.server)?;
+        Ok(Self {
+            config,
+            bot: RwLock::new(None),
+            peers: Arc::new(Mutex::new(HashMap::new())),
+            pump: Mutex::new(None),
+            connected: Arc::new(AtomicBool::new(false)),
+        })
+    }
+
+    fn bot(&self) -> Option<Arc<Bot>> {
+        self.bot
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn require_bot(&self) -> Result<Arc<Bot>> {
+        self.bot()
+            .ok_or_else(|| ButlerError::Transport("not connected to Mumina".into()))
+    }
+
+    fn bot_config(&self) -> BotConfig {
+        let c = &self.config;
+        let mut bot = BotConfig::new(&c.server, &c.username, c.data_dir.clone());
+        bot.password.clone_from(&c.password);
+        bot.fingerprint.clone_from(&c.fingerprint);
+        bot.trust_on_first_use = c.trust_on_first_use;
+        bot.receive_voice = true;
+        bot.voice_bitrate_kbps = c.bitrate_kbps;
+        bot
+    }
+}
+
+/// Parse `host[:port]` or a `mumina://host:port#sha256:...` invite URI.
+pub fn parse_server(server: &str) -> Result<ServerTarget> {
+    ServerTarget::parse(server)
+        .map_err(|e| ButlerError::FatalConfig(format!("MUMINA_SERVER '{server}': {e}")))
+}
+
+/// Classify a `mumina-bot` connect failure: wrong password / certificate / setup is fatal,
+/// network trouble is transient.
+#[must_use]
+pub fn map_connect_error(err: BotError) -> ButlerError {
+    let message = err.to_string();
+    match &err {
+        BotError::UnknownFingerprint { .. }
+        | BotError::FingerprintMismatch { .. }
+        | BotError::Crypto(_)
+        | BotError::Client(ClientError::AuthRejected(_) | ClientError::ProtocolMismatch { .. }) => {
+            ButlerError::FatalConnection(message)
+        }
+        // `mumina-bot` reports some network failures (timeouts, DNS) as `Config` errors:
+        // those can resolve themselves, everything else under `Config` cannot.
+        BotError::Config(detail) if is_transient_config_detail(detail) => {
+            ButlerError::Transport(message)
+        }
+        BotError::Config(_) => ButlerError::FatalConnection(message),
+        _ => ButlerError::Transport(message),
+    }
+}
+
+fn is_transient_config_detail(detail: &str) -> bool {
+    const TRANSIENT: [&str; 5] = [
+        "timed out",
+        "cannot resolve",
+        "has no address",
+        "connection failed",
+        "did not move the bot",
+    ];
+    TRANSIENT.iter().any(|t| detail.contains(t))
+}
+
+fn user_from(peer: &PeerInfo) -> User {
+    User {
+        session_id: peer.session_id,
+        name: peer.nickname.clone(),
+        channel_id: peer.channel_id,
+        is_bot: peer.is_bot,
+    }
+}
+
+fn unknown_user(session_id: SessionId) -> User {
+    User {
+        session_id,
+        name: format!("session-{session_id}"),
+        channel_id: None,
+        is_bot: false,
+    }
+}
+
+#[async_trait]
+impl MuminaTransport for NativeTransport {
+    async fn connect(&self) -> Result<mpsc::Receiver<TransportEvent>> {
+        self.disconnect().await;
+        let bot = Bot::connect(self.bot_config())
+            .await
+            .map_err(map_connect_error)?;
+        let channel = bot
+            .find_channel(&self.config.target_channel)
+            .await
+            .ok_or_else(|| {
+                ButlerError::FatalConnection(format!(
+                    "the server has no channel named '{}'",
+                    self.config.target_channel
+                ))
+            })?;
+        bot.join_channel(Some(channel.id))
+            .await
+            .map_err(map_connect_error)?;
+        info!(
+            channel = %channel.name,
+            server = bot.server_name(),
+            identity = bot.identity_fingerprint(),
+            "joined Mumina channel"
+        );
+
+        let roster: HashMap<SessionId, User> = bot
+            .peers()
+            .await
+            .iter()
+            .map(|p| (p.session_id, user_from(p)))
+            .collect();
+        *lock(&self.peers) = roster;
+        let bot = Arc::new(bot);
+        let (tx, rx) = mpsc::channel(1024);
+        let pump = tokio::spawn(pump_events(
+            Arc::clone(&bot),
+            Arc::clone(&self.peers),
+            Arc::clone(&self.connected),
+            tx,
+        ));
+        *self
+            .bot
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(bot);
+        *lock(&self.pump) = Some(pump);
+        self.connected.store(true, Ordering::SeqCst);
+        Ok(rx)
+    }
+
+    async fn disconnect(&self) {
+        self.connected.store(false, Ordering::SeqCst);
+        if let Some(pump) = lock(&self.pump).take() {
+            pump.abort();
+        }
+        let bot = self
+            .bot
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(bot) = bot {
+            match Arc::try_unwrap(bot) {
+                Ok(bot) => bot.disconnect().await,
+                Err(shared) => shared.session().close(),
+            }
+        }
+    }
+
+    async fn send_chat(&self, text: &str) -> Result<()> {
+        let body = prepare_chat(text);
+        if body.is_empty() {
+            return Ok(());
+        }
+        self.require_bot()?
+            .send_message(body)
+            .await
+            .map_err(|e| ButlerError::Transport(format!("send chat: {e}")))
+    }
+
+    async fn upload_attachment(&self, path: &Path, caption: &str) -> Result<()> {
+        let bot = self.require_bot()?;
+        let channel = bot
+            .current_channel()
+            .await
+            .ok_or_else(|| ButlerError::Transport("the bot is not in a channel".into()))?;
+        bot.send_file(channel, path, prepare_chat(caption))
+            .await
+            .map(|_| ())
+            .map_err(|e| ButlerError::Transport(format!("upload attachment: {e}")))
+    }
+
+    fn send_audio(&self, pcm: &[i16]) -> Result<()> {
+        self.require_bot()?.speak(i16_to_f32(pcm));
+        Ok(())
+    }
+
+    fn stop_speaking(&self) {
+        if let Some(bot) = self.bot() {
+            bot.stop_speaking();
+        }
+    }
+
+    async fn users(&self) -> Vec<User> {
+        let own = self.bot().map(|b| b.session_id());
+        lock(&self.peers)
+            .values()
+            .filter(|u| Some(u.session_id) != own)
+            .cloned()
+            .collect()
+    }
+
+    async fn current_channel(&self) -> Option<ChannelId> {
+        match self.bot() {
+            Some(bot) => bot.current_channel().await,
+            None => None,
+        }
+    }
+
+    fn is_connected(&self) -> bool {
+        self.connected.load(Ordering::SeqCst)
+    }
+}
+
+/// Translate `BotEvent`s into [`TransportEvent`]s, keeping the peer roster current.
+async fn pump_events(
+    bot: Arc<Bot>,
+    peers: Peers,
+    connected: Arc<AtomicBool>,
+    tx: mpsc::Sender<TransportEvent>,
+) {
+    let own_session = bot.session_id();
+    let own_key = bot.public_key();
+    let mut reason = String::from("session closed");
+    while let Some(event) = bot.next_event().await {
+        let out = match event {
+            BotEvent::Voice(chunk) => {
+                let user = lock(&peers)
+                    .get(&chunk.session_id)
+                    .cloned()
+                    .unwrap_or_else(|| unknown_user(chunk.session_id));
+                TransportEvent::Voice {
+                    user,
+                    pcm: f32_to_i16(&chunk.samples),
+                }
+            }
+            BotEvent::Chat(msg) => {
+                if msg.sender_pubkey == own_key
+                    || bot.current_channel().await != Some(msg.channel_id)
+                {
+                    continue;
+                }
+                let sender = lock(&peers)
+                    .values()
+                    .find(|u| u.name == msg.sender_nickname && u.session_id != own_session)
+                    .cloned()
+                    .unwrap_or_else(|| User {
+                        name: msg.sender_nickname.clone(),
+                        ..unknown_user(0)
+                    });
+                TransportEvent::TextMessage {
+                    sender,
+                    body: msg.body,
+                }
+            }
+            BotEvent::PeerJoined(peer) => {
+                let user = user_from(&peer);
+                lock(&peers).insert(user.session_id, user.clone());
+                TransportEvent::UserJoined(user)
+            }
+            BotEvent::PeerUpdated(peer) => {
+                let user = user_from(&peer);
+                let previous = lock(&peers).insert(user.session_id, user.clone());
+                let from = previous.and_then(|p| p.channel_id);
+                if peer.session_id == own_session || from == user.channel_id {
+                    continue;
+                }
+                TransportEvent::UserMoved { user, from }
+            }
+            BotEvent::PeerLeft { session_id } => match lock(&peers).remove(&session_id) {
+                Some(user) => TransportEvent::UserLeft(user),
+                None => continue,
+            },
+            BotEvent::Error(message) => {
+                warn!(%message, "Mumina server refused a request");
+                continue;
+            }
+            BotEvent::Disconnected { reason: why } => {
+                reason = why;
+                break;
+            }
+            _ => continue,
+        };
+        if tx.send(out).await.is_err() {
+            return;
+        }
+    }
+    connected.store(false, Ordering::SeqCst);
+    let _ = tx.send(TransportEvent::Disconnected { reason }).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_hosts_and_invite_uris() {
+        let t = parse_server("example.org").expect("host");
+        assert_eq!((t.host.as_str(), t.port), ("example.org", 7474));
+        let t = parse_server("10.0.0.2:9000").expect("host:port");
+        assert_eq!((t.host.as_str(), t.port), ("10.0.0.2", 9000));
+        let fp = format!("sha256:{}", "ab".repeat(32));
+        let t = parse_server(&format!("mumina://chat.example:7475#{fp}")).expect("invite");
+        assert_eq!((t.host.as_str(), t.port), ("chat.example", 7475));
+        assert_eq!(t.fingerprint, Some([0xab; 32]));
+        let err = parse_server("host:notaport").expect_err("bad port");
+        assert!(err.is_fatal());
+    }
+
+    #[test]
+    fn classifies_connect_errors() {
+        let fatal = [
+            BotError::UnknownFingerprint {
+                observed: "sha256:00".into(),
+            },
+            BotError::FingerprintMismatch {
+                expected: "a".into(),
+                actual: "b".into(),
+            },
+            BotError::Client(ClientError::AuthRejected("bad password".into())),
+            BotError::Config("no channel named 'x'".into()),
+        ];
+        for err in fatal {
+            assert!(map_connect_error(err).is_fatal());
+        }
+        let transient = [
+            BotError::Config("timed out connecting to 1.2.3.4:7474".into()),
+            BotError::Config("cannot resolve example.org: nope".into()),
+            BotError::Client(ClientError::ChannelClosed),
+            BotError::Io(std::io::Error::other("reset")),
+        ];
+        for err in transient {
+            assert!(!map_connect_error(err).is_fatal());
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_server_at_construction() {
+        let mut config = crate::config::Config::from_lookup(|_| None)
+            .expect("defaults")
+            .mumina;
+        config.server = "host:notaport".into();
+        assert!(NativeTransport::new(config).is_err_and(|e| e.is_fatal()));
+    }
+}

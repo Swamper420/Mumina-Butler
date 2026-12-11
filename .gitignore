@@ -1,7 +1,11 @@
-__pycache__/
-*.pyc
-.venv/
+/target
 
 # Mumina bot identity (Ed25519 private key) and pinned server certificates
 data/mumina/
-chime.raw
+
+# Runtime state written by the bot
+data/music_dislikes.json
+data/precached_audio/
+data/saysaves/
+data/wakeword/
+*.tmp
