@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.5] - 2026-12-13
+
+### Changed
+- **Mumina protocol v6**: Bumped the pinned `mumina-bot` / `mumina-client-core` / `mumina-protocol` revision to the Mumina v6.12.0 release (wire protocol v6). Protocol v6 is not backward compatible: the Butler now needs a Mumina v6.12+ server, and a v5 server is refused with a protocol mismatch (fatal, exit code 2).
+- `?clear` / voice "clear the queue" sends the music bot's current `queue_revision` with `ClearQueue`, as protocol v6 requires. If the queue changed in the meantime (a song finished or was queued), the request is retried once against the fresh panel.
+- The chat-command fallback (`MUMINA_MUSIC_CHAT_FALLBACK`) now covers a missing music-bot panel or a closed panel stream; every protocol v6 server supports bot panels.
+
 ## [0.1.4] - 2026-12-11
 
 ### Changed

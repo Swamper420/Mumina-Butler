@@ -53,7 +53,7 @@ pub struct MuminaConfig {
     /// Nickname of the `mumina-music-bot` to control (`None`: the one in our channel, else any).
     pub music_bot: Option<String>,
     /// Post `!` chat commands when the music bot cannot be reached through its player panel
-    /// (Mumina server or music bot older than v6.8).
+    /// (no music bot publishes a panel, or the panel stream closed).
     pub music_chat_fallback: bool,
 }
 

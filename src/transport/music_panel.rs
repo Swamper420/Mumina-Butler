@@ -1,5 +1,5 @@
 //! Pure translation of [`MusicCommand`]s into `mumina-music-bot` panel requests (Mumina's
-//! `StreamKind::BotPanel`, server v6.8+). Panel requests reach the music bot through the server
+//! `StreamKind::BotPanel`, protocol v6). Panel requests reach the music bot through the server
 //! without posting anything in chat; `!np` / `!queue` are answered from the bot's published
 //! [`MusicPanel`] instead of asking it at all.
 
@@ -86,7 +86,9 @@ pub fn plan(command: &MusicCommand, panel: &MusicPanel, elapsed: Duration) -> Pl
         MusicCommand::Pause => quick(MusicRequest::Pause),
         MusicCommand::Stop => quick(MusicRequest::Stop),
         MusicCommand::Skip => quick(MusicRequest::Next),
-        MusicCommand::Clear => quick(MusicRequest::ClearQueue),
+        MusicCommand::Clear => quick(MusicRequest::ClearQueue {
+            revision: panel.queue_revision,
+        }),
         MusicCommand::Volume(pct) => quick(MusicRequest::SetVolume {
             pct: (*pct).min(100),
         }),
@@ -98,6 +100,18 @@ pub fn plan(command: &MusicCommand, panel: &MusicPanel, elapsed: Duration) -> Pl
         MusicCommand::NowPlaying => Plan::Reply(now_playing(panel, elapsed)),
         MusicCommand::Queue => Plan::Reply(queue(panel)),
     }
+}
+
+/// Whether the music bot refuses `request` once the queue changed after the panel it was
+/// planned from (protocol v6 guards queue edits with `MusicPanel::queue_revision`).
+#[must_use]
+pub const fn is_revision_bound(request: &MusicRequest) -> bool {
+    matches!(
+        request,
+        MusicRequest::ClearQueue { .. }
+            | MusicRequest::RemoveQueued { .. }
+            | MusicRequest::MoveQueued { .. }
+    )
 }
 
 /// The library lookup behind [`Plan::Local`].
@@ -237,6 +251,8 @@ mod tests {
             volume_pct: 40,
             queue: vec![song, track("Rosanna", None, None)],
             queue_total: 2,
+            queue_ids: vec![11, 12],
+            queue_revision: 7,
             ..MusicPanel::default()
         }
     }
@@ -282,7 +298,10 @@ mod tests {
             (MusicCommand::Pause, MusicRequest::Pause),
             (MusicCommand::Stop, MusicRequest::Stop),
             (MusicCommand::Skip, MusicRequest::Next),
-            (MusicCommand::Clear, MusicRequest::ClearQueue),
+            (
+                MusicCommand::Clear,
+                MusicRequest::ClearQueue { revision: 7 },
+            ),
             (MusicCommand::Shuffle, MusicRequest::Shuffle),
             (
                 MusicCommand::Volume(30),
@@ -376,6 +395,17 @@ mod tests {
         assert!(text.starts_with("Queue (120 songs):\n1. Song 0"));
         assert!(text.contains("\n15. Song 14\n...and 105 more"));
         assert_eq!(clock(3_725_000), "1:02:05");
+    }
+
+    #[test]
+    fn only_queue_edits_are_revision_bound() {
+        assert!(is_revision_bound(&MusicRequest::ClearQueue { revision: 1 }));
+        assert!(is_revision_bound(&MusicRequest::RemoveQueued {
+            entry_ids: vec![1],
+            revision: 1
+        }));
+        assert!(!is_revision_bound(&MusicRequest::Next));
+        assert!(!is_revision_bound(&enqueue_library(3)));
     }
 
     #[test]

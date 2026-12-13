@@ -28,9 +28,10 @@ ONNX Runtime, without any helper process.
 - [ONNX Runtime](https://onnxruntime.ai) shared library (`libonnxruntime.so`) for the wake word.
   On Arch: `pacman -S onnxruntime`; elsewhere point `ONNXRUNTIME_LIB_PATH` at the library. Without
   it the bot still runs, in activation-keyword mode.
-- A Mumina server with bots allowed (`allow_bots = true`, the default)
+- A Mumina server v6.12 or newer (wire protocol v6) with bots allowed (`allow_bots = true`, the
+  default). Older servers refuse the connection with a protocol mismatch (exit code 2).
 - Ollama, an STT server and a TTS server reachable over HTTP
-- Optional: `mumina-music-bot` (Mumina v6.8 or newer for chat-free control) on the same server
+- Optional: `mumina-music-bot` (Mumina v6.12 or newer) on the same server
   for music; `ffmpeg` only if
   `TTS_RESPONSE_FORMAT` is not `wav`
 
@@ -59,7 +60,7 @@ Logging uses `RUST_LOG` (default `info`; e.g. `RUST_LOG=mumina_butler=debug`).
 | Code | Meaning |
 |---|---|
 | `0` | Clean shutdown (SIGINT / SIGTERM) |
-| `2` | Fatal: invalid configuration, wrong password, certificate pin mismatch, unknown target channel. Retrying cannot help. |
+| `2` | Fatal: invalid configuration, wrong password, certificate pin mismatch, Mumina protocol mismatch, unknown target channel. Retrying cannot help. |
 | `1` | Any other error |
 
 Transient disconnects never exit: the bot waits `MUMINA_RECONNECT_DELAY` seconds and reconnects.
@@ -124,7 +125,7 @@ utterance is answered as conversation.
 
 ## Music
 
-The Butler controls `mumina-music-bot` through the bot's player panel (Mumina v6.8+). Its
+The Butler controls `mumina-music-bot` through the bot's player panel. Its
 commands travel through the Mumina server as typed requests, the same way the desktop
 music player sends them. Nothing is posted in chat, and it works wherever the two bots run.
 `?now` and `?queue` are answered from the panel's published state. If the music bot refuses a
@@ -134,7 +135,7 @@ when several music bots are online; otherwise the one in the Butler's channel is
 The music bot still posts its own "now playing" announcements unless it runs with
 `--no-chat-announce`.
 
-If the server or the music bot predates player panels, the Butler falls back to chat commands
+If no music bot publishes a player panel (or the panel stream closed), the Butler falls back to chat commands
 (turn this off with `MUMINA_MUSIC_CHAT_FALLBACK=False`):
 
 | Action | Command |

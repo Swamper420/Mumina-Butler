@@ -89,9 +89,6 @@ impl NativeTransport {
         match ready {
             BotPanelsStatus::Ready => {}
             BotPanelsStatus::Loading => return Err("the bot panel snapshot is late".into()),
-            BotPanelsStatus::Unsupported => {
-                return Err("the server predates bot panels (Mumina v6.8)".into());
-            }
             BotPanelsStatus::Failed(why) => return Err(format!("bot panel stream closed: {why}")),
         }
         let roster = lock(&self.peers).clone();
@@ -357,7 +354,19 @@ impl MuminaTransport for NativeTransport {
             }
         };
         debug!(?request, bot, "music panel request");
-        Ok(match music_request(&panels, bot, request, timeout).await? {
+        let mut answer = music_request(&panels, bot, request.clone(), timeout).await?;
+        if answer.is_err() && music_panel::is_revision_bound(&request) {
+            // The queue changed after the panel we planned from (a song finished or was
+            // queued meanwhile): plan once more against the fresh panel.
+            if let Ok((panels, fresh)) = self.music_bot().await
+                && let Plan::Request { request, .. } =
+                    music_panel::plan(command, &fresh.panel, fresh.age)
+            {
+                debug!(?request, bot = fresh.session_id, "music panel retry");
+                answer = music_request(&panels, fresh.session_id, request, timeout).await?;
+            }
+        }
+        Ok(match answer {
             Ok(BotPanelResponse::Done { message }) => MusicDelivery::Done(message),
             Ok(_) => MusicDelivery::Done(None),
             Err(message) => MusicDelivery::Refused(message),

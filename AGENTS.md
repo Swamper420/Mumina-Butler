@@ -144,9 +144,9 @@ Every external side effect MUST live behind an `async_trait` (or native async tr
 
 Target `mumina-music-bot` directly—do **not** build a `botamusique` intermediate command format, and drop legacy commands that `mumina-music-bot` does not support (no `!radio`, no `autoplay` mode).
 
-**Primary path: bot panel requests (no chat).** Mumina v6.8+ adds the `StreamKind::BotPanel` stream (Mumina ADR 0012). `MuminaTransport::send_music` maps each `MusicCommand` to a typed `MusicRequest` (`src/transport/music_panel.rs`), and the server relays it to the music bot with our authenticated session. This works across hosts and posts nothing in chat. `!np` / `!queue` are answered from the published `MusicPanel`, and the volume is read from it too (on connect and before relative changes). Songs to queue (`Search`/`Url`/`Local`) may wait on yt-dlp for up to 120 s, so `Butler::music` hands them to an ordered background worker. Refusals are reported in chat. `MUMINA_MUSIC_BOT` picks the bot by nickname; otherwise the one in our channel is used.
+**Primary path: bot panel requests (no chat).** Mumina's `StreamKind::BotPanel` stream (ADR 0012; protocol v6 since Mumina v6.12). `MuminaTransport::send_music` maps each `MusicCommand` to a typed `MusicRequest` (`src/transport/music_panel.rs`), and the server relays it to the music bot with our authenticated session. This works across hosts and posts nothing in chat. `!np` / `!queue` are answered from the published `MusicPanel`, and the volume is read from it too (on connect and before relative changes). Songs to queue (`Search`/`Url`/`Local`) may wait on yt-dlp for up to 120 s, so `Butler::music` hands them to an ordered background worker. Queue edits (`ClearQueue`) carry the panel's `queue_revision`; when the music bot refuses a stale revision, the request is re-planned once against the fresh panel. Refusals are reported in chat. `MUMINA_MUSIC_BOT` picks the bot by nickname; otherwise the one in our channel is used.
 
-**Fallback: chat commands.** When panels are unavailable (older server or music bot), the `Display` form of `MusicCommand` is posted in chat, unless `MUMINA_MUSIC_CHAT_FALLBACK=false`:
+**Fallback: chat commands.** When no music bot publishes a panel (or the panel stream closed), the `Display` form of `MusicCommand` is posted in chat, unless `MUMINA_MUSIC_CHAT_FALLBACK=false`:
 - Search / play query: `!yplay <query>`
 - Direct URL / stream URL: `!url <url>`
 - Local cached file: `!local <name>`
@@ -171,7 +171,7 @@ Prefer well-maintained, mainstream crates and avoid unnecessary bloat:
 | Config & text | `dotenvy`, `regex`, `chrono`, `rand`, `scraper` (or lightweight HTML parsing for DuckDuckGo) |
 | Testing | `tokio::test`, `wiremock` (HTTP service mocks), `tempfile` |
 
-> **Finding (Phase 2)**: `mumina-bot` exposes a library target (`mumina_bot::Bot`, tokio-based, Ed25519 identity + TOFU `known_servers.txt` handled by the crate). It is pinned by git `rev` (v6.9.0) in `Cargo.toml` together with `mumina-client-core` (for `ClientError` classification and the `BotPanels` stream) and `mumina-protocol` (typed `MusicRequest`/`MusicPanel`); `ort` and `reqwest` versions are unified with Mumina's.
+> **Finding (Phase 2)**: `mumina-bot` exposes a library target (`mumina_bot::Bot`, tokio-based, Ed25519 identity + TOFU `known_servers.txt` handled by the crate). It is pinned by git `rev` (v6.12.0, wire protocol v6) in `Cargo.toml` together with `mumina-client-core` (for `ClientError` classification and the `BotPanels` stream) and `mumina-protocol` (typed `MusicRequest`/`MusicPanel`); `ort` and `reqwest` versions are unified with Mumina's.
 >
 > **Note on `mumina-bot` crate**: Before writing `src/transport/native.rs`, inspect the upstream `mumina-bot` repository/crate API (Cargo features, public types, async runtime expectations, Ed25519 identity & TOFU storage). If `mumina-bot` does not expose a library target yet or requires a specific feature flag, document the exact finding and surface it cleanly rather than hacking around it.
 

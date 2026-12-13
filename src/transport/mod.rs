@@ -64,8 +64,8 @@ pub enum MusicDelivery {
     Done(Option<String>),
     /// The music bot refused or failed it (no search results, bad link, ...).
     Refused(String),
-    /// No music bot can be reached out of band (the server predates Mumina v6.8 bot panels,
-    /// or no music bot publishes a panel): the caller may post the chat command instead.
+    /// No music bot can be reached out of band (no music bot publishes a panel, or the panel
+    /// stream closed): the caller may post the chat command instead.
     Unavailable(String),
 }
 
