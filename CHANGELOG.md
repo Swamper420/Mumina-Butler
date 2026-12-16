@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.6] - 2026-12-16
+
+### Changed
+- **Mumina protocol v7**: Bumped the pinned `mumina-bot` / `mumina-client-core` / `mumina-protocol` revision to the Mumina v7.0.0 release (wire protocol v7). Protocol v7 is not backward compatible: the Butler now needs a Mumina v7.0+ server (and a v7 `mumina-music-bot` for chat-free music control), and a v6 server is refused with a protocol mismatch (fatal, exit code 2).
+- If a server admin kicks the Butler (a v7 moderation feature), the session ends like any other disconnect, and the Butler rejoins after `MUMINA_RECONNECT_DELAY`.
+
 ## [0.1.5] - 2026-12-13
 
 ### Changed

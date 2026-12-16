@@ -28,10 +28,10 @@ ONNX Runtime, without any helper process.
 - [ONNX Runtime](https://onnxruntime.ai) shared library (`libonnxruntime.so`) for the wake word.
   On Arch: `pacman -S onnxruntime`; elsewhere point `ONNXRUNTIME_LIB_PATH` at the library. Without
   it the bot still runs, in activation-keyword mode.
-- A Mumina server v6.12 or newer (wire protocol v6) with bots allowed (`allow_bots = true`, the
+- A Mumina server v7.0 or newer (wire protocol v7) with bots allowed (`allow_bots = true`, the
   default). Older servers refuse the connection with a protocol mismatch (exit code 2).
 - Ollama, an STT server and a TTS server reachable over HTTP
-- Optional: `mumina-music-bot` (Mumina v6.12 or newer) on the same server
+- Optional: `mumina-music-bot` (Mumina v7.0 or newer) on the same server
   for music; `ffmpeg` only if
   `TTS_RESPONSE_FORMAT` is not `wav`
 

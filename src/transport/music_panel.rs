@@ -1,5 +1,5 @@
 //! Pure translation of [`MusicCommand`]s into `mumina-music-bot` panel requests (Mumina's
-//! `StreamKind::BotPanel`, protocol v6). Panel requests reach the music bot through the server
+//! `StreamKind::BotPanel`, protocol v6+). Panel requests reach the music bot through the server
 //! without posting anything in chat; `!np` / `!queue` are answered from the bot's published
 //! [`MusicPanel`] instead of asking it at all.
 
@@ -103,7 +103,7 @@ pub fn plan(command: &MusicCommand, panel: &MusicPanel, elapsed: Duration) -> Pl
 }
 
 /// Whether the music bot refuses `request` once the queue changed after the panel it was
-/// planned from (protocol v6 guards queue edits with `MusicPanel::queue_revision`).
+/// planned from (protocol v6+ guards queue edits with `MusicPanel::queue_revision`).
 #[must_use]
 pub const fn is_revision_bound(request: &MusicRequest) -> bool {
     matches!(
