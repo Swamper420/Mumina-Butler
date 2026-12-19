@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.7] - 2026-12-20
+
+### Changed
+- **Mumina protocol v8**: Bumped the pinned `mumina-bot` / `mumina-client-core` / `mumina-protocol` revision to the Mumina v8.0.0 release (wire protocol v8). Protocol v8 is not backward compatible: the Butler now needs a Mumina v8.0+ server (and a v8 `mumina-music-bot` for chat-free music control), and a v7 server is refused with a protocol mismatch (fatal, exit code 2).
+- The bot-panel music types (`MusicRequest` / `MusicPanel`) are unchanged in v8, so music control behaves exactly as before.
+
 ## [0.1.6] - 2026-12-16
 
 ### Changed
