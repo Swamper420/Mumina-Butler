@@ -3,11 +3,13 @@
 //! Nothing here is mutated at runtime: runtime-mutable settings (active TTS voice, listening
 //! toggle, dynamic system prompt, ...) live in `bot::state::BotState`.
 
+mod env;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::str::FromStr;
 use std::time::Duration;
 
+use self::env::Env;
 use crate::error::{ButlerError, Result};
 
 pub const DEFAULT_SYSTEM_PROMPT: &str = "You are 'Obama', a smooth and savvy digital butler from \
@@ -39,9 +41,12 @@ pub const FAST_ACTION_DEFAULTS: &[(&str, &str)] = &[
 
 #[derive(Debug, Clone)]
 pub struct MuminaConfig {
-    /// `host[:port]` or a `mumina://host:port#sha256:...` invite URI.
+    /// `host[:port]` or a `mumina://host:port#sha256:...` link. Empty when only `invite` is set.
+    /// May carry an invite token: log [`Self::server_address`] instead.
     pub server: String,
-    pub password: Option<String>,
+    /// Bot invite link (`mumina://...?invite=...`), redeemed when the server does not know the
+    /// bot's identity yet. Secret.
+    pub invite: Option<String>,
     pub fingerprint: Option<String>,
     pub trust_on_first_use: bool,
     pub data_dir: PathBuf,
@@ -55,6 +60,24 @@ pub struct MuminaConfig {
     /// Post `!` chat commands when the music bot cannot be reached through its player panel
     /// (no music bot publishes a panel, or the panel stream closed).
     pub music_chat_fallback: bool,
+}
+
+impl MuminaConfig {
+    /// Where the bot connects, without the invite token a link may carry (safe to log).
+    #[must_use]
+    pub fn server_address(&self) -> &str {
+        let link = match self.server.trim() {
+            "" => self.invite.as_deref().unwrap_or_default(),
+            server => server,
+        };
+        redact_link(link)
+    }
+}
+
+/// A server link without its query and fragment, which may hold an invite token.
+#[must_use]
+pub fn redact_link(link: &str) -> &str {
+    link.split(['?', '#']).next().unwrap_or_default().trim()
 }
 
 #[derive(Debug, Clone)]
@@ -213,10 +236,23 @@ impl Config {
     /// Parse from any key lookup (tests pass a map instead of touching the process env).
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self> {
         let env = Env { lookup: &lookup };
+        if env.optional("MUMINA_PASSWORD").is_some() {
+            tracing::warn!(
+                "MUMINA_PASSWORD is ignored: Mumina v9 has no server password; a new bot joins \
+                 with MUMINA_BOT_INVITE"
+            );
+        }
+        let invite = env.optional("MUMINA_BOT_INVITE");
+        // An invite link names its server, so the default address only applies without one.
+        let default_server = if invite.is_some() {
+            ""
+        } else {
+            "127.0.0.1:7474"
+        };
         let config = Self {
             mumina: MuminaConfig {
-                server: env.string("MUMINA_SERVER", "127.0.0.1:7474"),
-                password: env.optional("MUMINA_PASSWORD"),
+                server: env.string("MUMINA_SERVER", default_server),
+                invite,
                 fingerprint: env.optional("MUMINA_FINGERPRINT"),
                 trust_on_first_use: env.boolean("MUMINA_TRUST_ON_FIRST_USE", false)?,
                 data_dir: env.path("MUMINA_DATA_DIR", "data/mumina"),
@@ -359,8 +395,8 @@ impl Config {
     pub fn validate(&self) -> Result<()> {
         let fail = |msg: String| Err(ButlerError::FatalConfig(msg));
         let m = &self.mumina;
-        if m.server.trim().is_empty() {
-            return fail("MUMINA_SERVER must not be empty".into());
+        if m.server.trim().is_empty() && m.invite.is_none() {
+            return fail("MUMINA_SERVER or MUMINA_BOT_INVITE must be set".into());
         }
         if m.username.trim().is_empty() {
             return fail("MUMINA_BOT_USERNAME must not be empty".into());
@@ -440,73 +476,6 @@ fn parse_think(override_value: Option<&str>, disable_thinking: bool) -> Result<T
     }
 }
 
-/// Typed accessors over a key lookup. Empty values count as unset.
-struct Env<'a> {
-    lookup: &'a dyn Fn(&str) -> Option<String>,
-}
-
-impl Env<'_> {
-    fn optional(&self, key: &str) -> Option<String> {
-        (self.lookup)(key)
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-    }
-
-    fn string(&self, key: &str, default: &str) -> String {
-        self.optional(key).unwrap_or_else(|| default.to_string())
-    }
-
-    fn url(&self, key: &str, default: &str) -> String {
-        self.string(key, default).trim_end_matches('/').to_string()
-    }
-
-    fn path(&self, key: &str, default: &str) -> PathBuf {
-        PathBuf::from(self.string(key, default))
-    }
-
-    fn list(&self, key: &str, default: &str, separator: char) -> Vec<String> {
-        self.string(key, default)
-            .split(separator)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .collect()
-    }
-
-    fn parse<T: FromStr>(&self, key: &str, default: T) -> Result<T>
-    where
-        T::Err: std::fmt::Display,
-    {
-        match self.optional(key) {
-            None => Ok(default),
-            Some(raw) => raw
-                .parse()
-                .map_err(|e| ButlerError::FatalConfig(format!("{key}='{raw}': {e}"))),
-        }
-    }
-
-    fn boolean(&self, key: &str, default: bool) -> Result<bool> {
-        match self.optional(key).map(|v| v.to_lowercase()) {
-            None => Ok(default),
-            Some(v) if matches!(v.as_str(), "true" | "1" | "yes" | "on") => Ok(true),
-            Some(v) if matches!(v.as_str(), "false" | "0" | "no" | "off") => Ok(false),
-            Some(v) => Err(ButlerError::FatalConfig(format!(
-                "{key} must be true or false, got '{v}'"
-            ))),
-        }
-    }
-
-    fn seconds(&self, key: &str, default: f64) -> Result<Duration> {
-        let secs: f64 = self.parse(key, default)?;
-        if !secs.is_finite() || secs < 0.0 {
-            return Err(ButlerError::FatalConfig(format!(
-                "{key} must be a non-negative number of seconds"
-            )));
-        }
-        Ok(Duration::from_secs_f64(secs))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -546,6 +515,28 @@ mod tests {
         // Empty means "unset": the default server is used.
         assert!(load(&[("MUMINA_SERVER", "  ")]).is_ok());
         assert!(load(&[("MUMINA_BITRATE_KBPS", "fast")]).is_err());
+    }
+
+    #[test]
+    fn invite_names_the_server_and_stays_out_of_logs() {
+        let link = "mumina://chat.example:7475?invite=s3cret#sha256:abcd";
+        let c = load(&[("MUMINA_BOT_INVITE", link)]).expect("invite only");
+        assert_eq!(c.mumina.server, "");
+        assert_eq!(c.mumina.invite.as_deref(), Some(link));
+        assert_eq!(c.mumina.server_address(), "mumina://chat.example:7475");
+
+        let c = load(&[("MUMINA_BOT_INVITE", link), ("MUMINA_SERVER", "10.0.0.2")]).expect("both");
+        assert_eq!(c.mumina.server_address(), "10.0.0.2");
+        let c = load(&[("MUMINA_SERVER", link)]).expect("invite as server");
+        assert_eq!(c.mumina.server_address(), "mumina://chat.example:7475");
+        assert_eq!(
+            redact_link("https://chat.example/#invite=s3cret"),
+            "https://chat.example/"
+        );
+
+        // A v8 `.env` still loads; its password is ignored.
+        let c = load(&[("MUMINA_PASSWORD", "old")]).expect("v8 env");
+        assert_eq!(c.mumina.server, "127.0.0.1:7474");
     }
 
     #[test]

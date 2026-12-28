@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.8] - 2026-12-28
+
+### Changed
+- **Mumina protocol v9**: Bumped the pinned `mumina-bot` / `mumina-protocol` revision to the Mumina v9.0.0 release (wire protocol v9), and replaced `mumina-client-core` with the smaller `mumina-session`. Protocol v9 is not backward compatible: the Butler now needs a Mumina v9.0+ server (and a v9 `mumina-music-bot` for chat-free music control), and a v8 server is refused with a protocol mismatch (fatal, exit code 2).
+- **Invites replace the server password**: a new Butler joins with a bot invite link in `MUMINA_BOT_INVITE` (`mumina-server invite create --role bot`). The link also names the server and pins its certificate, so `MUMINA_SERVER` can stay empty. The invite is used once; later starts sign in with `data/mumina/identity.key`.
+- A missing account or an invalid invite is fatal (exit code 2). A full or rate-limiting server is retried after `MUMINA_RECONNECT_DELAY`.
+
+### Removed
+- `MUMINA_PASSWORD`. If it is still set, it is ignored with a warning.
+
+### Fixed
+- Someone talking from two devices of one account (new in v9) is heard as two separate voice streams instead of one garbled one, and is named once in the hourly report.
+
+### Upgrading
+- Upgrade the server, the music bot and the Butler together. A Butler that was already on the server keeps its account as long as it keeps `data/mumina/identity.key`; it needs no invite.
+
 ## [0.1.7] - 2026-12-20
 
 ### Changed

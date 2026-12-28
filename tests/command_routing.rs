@@ -7,7 +7,7 @@ mod common;
 use std::time::Duration;
 
 use common::{BotOptions, FakeLlm, WAIT, build_bot, start_bot, user};
-use mumina_butler::bot::scheduler::hourly_report_once;
+use mumina_butler::bot::scheduler::{active_users, hourly_report_once};
 use mumina_butler::commands::voice;
 use mumina_butler::config::ThinkSetting;
 use mumina_butler::error::ButlerError;
@@ -548,8 +548,13 @@ async fn welcomes_and_hourly_report() {
     bob.channel_id = Some(7);
     let mut music = user(6, "MusicBot");
     music.is_bot = true;
-    bot.transport
-        .set_users(vec![user(5, "bob"), music, user(4, "Obama")]);
+    bot.transport.set_users(vec![
+        user(5, "bob"),
+        user(7, "bob"), // bob's phone
+        music,
+        user(4, "Obama"),
+    ]);
+    assert_eq!(active_users(&bot.butler).await, vec!["bob"]);
     hourly_report_once(&bot.butler).await;
     assert!(bot.wait_spoken("It is noon and Bob is here.").await);
     let prompt = bot.llm.request_text(0);

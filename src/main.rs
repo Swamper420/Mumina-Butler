@@ -43,7 +43,7 @@ async fn shutdown_signal(token: CancellationToken) -> anyhow::Result<()> {
 
 async fn run() -> Result<(), ButlerError> {
     let config = Config::from_env()?;
-    info!(server = %config.mumina.server, user = %config.mumina.username,
+    info!(server = config.mumina.server_address(), user = %config.mumina.username,
           channel = %config.mumina.target_channel, "starting Mumina Butler");
     let cancel = CancellationToken::new();
     let token = cancel.clone();

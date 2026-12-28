@@ -14,8 +14,8 @@ pub enum ButlerError {
     /// Invalid or inconsistent configuration (`.env` / environment).
     #[error("invalid configuration: {0}")]
     FatalConfig(String),
-    /// The server refused us in a way only a configuration change can fix: bad password,
-    /// certificate pin mismatch / unknown certificate, unknown target channel.
+    /// The server refused us in a way only a configuration change can fix: no account
+    /// or a bad invite, certificate pin mismatch / unknown certificate, unknown target channel.
     #[error("cannot connect to Mumina: {0}")]
     FatalConnection(String),
     /// Network / server trouble that may go away on its own (disconnects, timeouts).

@@ -72,7 +72,7 @@ pub enum MusicDelivery {
 #[async_trait]
 pub trait MuminaTransport: Send + Sync {
     /// Connect, authenticate, join the target channel and return this session's event stream.
-    /// Fatal failures (bad password, certificate pin, unknown channel) are
+    /// Fatal failures (no account, certificate pin, unknown channel) are
     /// [`crate::error::ButlerError::FatalConnection`].
     async fn connect(&self) -> Result<mpsc::Receiver<TransportEvent>>;
     /// Close the current session (no-op when not connected).

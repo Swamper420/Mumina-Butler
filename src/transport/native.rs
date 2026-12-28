@@ -12,10 +12,10 @@ use mumina_bot::{
     Bot, BotConfig, BotError, BotEvent, BotPanel, BotPanelRequest, BotPanelResponse, PeerInfo,
     ServerTarget,
 };
-use mumina_client_core::{
+use mumina_protocol::{MusicRequest, MusicResponse};
+use mumina_session::{
     BotPanels, BotPanelsStatus, ClientError, PANEL_REQUEST_TIMEOUT, PANEL_SLOW_REQUEST_TIMEOUT,
 };
-use mumina_protocol::{MusicRequest, MusicResponse};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tracing::{debug, info, warn};
@@ -25,7 +25,7 @@ use super::{
     ChannelId, MuminaTransport, MusicDelivery, SessionId, TransportEvent, User, prepare_chat,
 };
 use crate::audio::{f32_to_i16, i16_to_f32};
-use crate::config::MuminaConfig;
+use crate::config::{MuminaConfig, redact_link};
 use crate::error::{ButlerError, Result};
 use crate::music::MusicCommand;
 use crate::util::lock;
@@ -46,9 +46,14 @@ pub struct NativeTransport {
 }
 
 impl NativeTransport {
-    /// Validate the server address / invite URI up front (a bad one is a fatal config error).
+    /// Validate the server address / invite link up front (a bad one is a fatal config error).
     pub fn new(config: MuminaConfig) -> Result<Self> {
-        parse_server(&config.server)?;
+        if !config.server.trim().is_empty() {
+            parse_link("MUMINA_SERVER", &config.server)?;
+        }
+        if let Some(invite) = &config.invite {
+            parse_link("MUMINA_BOT_INVITE", invite)?;
+        }
         Ok(Self {
             config,
             bot: RwLock::new(None),
@@ -130,7 +135,7 @@ impl NativeTransport {
     fn bot_config(&self) -> BotConfig {
         let c = &self.config;
         let mut bot = BotConfig::new(&c.server, &c.username, c.data_dir.clone());
-        bot.password.clone_from(&c.password);
+        bot.invite_uri.clone_from(&c.invite);
         bot.fingerprint.clone_from(&c.fingerprint);
         bot.trust_on_first_use = c.trust_on_first_use;
         bot.receive_voice = true;
@@ -172,31 +177,37 @@ async fn music_request(
     }
 }
 
-/// Parse `host[:port]` or a `mumina://host:port#sha256:...` invite URI.
-pub fn parse_server(server: &str) -> Result<ServerTarget> {
-    ServerTarget::parse(server)
-        .map_err(|e| ButlerError::FatalConfig(format!("MUMINA_SERVER '{server}': {e}")))
+/// Parse the `host[:port]` or `mumina://host:port[?invite=...][#sha256:...]` link in setting
+/// `key`. Errors never show the invite token.
+pub fn parse_link(key: &str, link: &str) -> Result<ServerTarget> {
+    ServerTarget::parse(link)
+        .map_err(|e| ButlerError::FatalConfig(format!("{key} '{}': {e}", redact_link(link))))
 }
 
-/// Classify a `mumina-bot` connect failure: wrong password / certificate / setup is fatal,
-/// network trouble is transient.
+/// Classify a `mumina-bot` connect failure: a missing account / bad invite / certificate / setup
+/// is fatal, network trouble (and a full or rate-limiting server) is transient.
 #[must_use]
 pub fn map_connect_error(err: BotError) -> ButlerError {
-    let message = err.to_string();
-    match &err {
-        BotError::UnknownFingerprint { .. }
-        | BotError::FingerprintMismatch { .. }
-        | BotError::Crypto(_)
-        | BotError::Client(ClientError::AuthRejected(_) | ClientError::ProtocolMismatch { .. }) => {
-            ButlerError::FatalConnection(message)
+    let fatal = match &err {
+        // Upstream's advice names its own command line flag.
+        BotError::NoAccount => {
+            return ButlerError::FatalConnection(
+                "the Butler has no account on this server: ask an admin for a bot invite link \
+                 (`mumina-server invite create --role bot`) and set it as MUMINA_BOT_INVITE"
+                    .into(),
+            );
         }
+        BotError::Client(ClientError::ProtocolMismatch { .. }) => true,
         // `mumina-bot` reports some network failures (timeouts, DNS) as `Config` errors:
         // those can resolve themselves, everything else under `Config` cannot.
-        BotError::Config(detail) if is_transient_config_detail(detail) => {
-            ButlerError::Transport(message)
-        }
-        BotError::Config(_) => ButlerError::FatalConnection(message),
-        _ => ButlerError::Transport(message),
+        BotError::Config(detail) => !is_transient_config_detail(detail),
+        _ => err.is_fatal(),
+    };
+    let message = err.to_string();
+    if fatal {
+        ButlerError::FatalConnection(message)
+    } else {
+        ButlerError::Transport(message)
     }
 }
 
@@ -214,7 +225,7 @@ fn is_transient_config_detail(detail: &str) -> bool {
 fn user_from(peer: &PeerInfo) -> User {
     User {
         session_id: peer.session_id,
-        name: peer.nickname.clone(),
+        name: peer.display_name.clone(),
         channel_id: peer.channel_id,
         is_bot: peer.is_bot,
     }
@@ -432,7 +443,7 @@ async fn pump_events(
     tx: mpsc::Sender<TransportEvent>,
 ) {
     let own_session = bot.session_id();
-    let own_key = bot.public_key();
+    let own_account = bot.account_id();
     let mut reason = String::from("session closed");
     while let Some(event) = bot.next_event().await {
         let out = match event {
@@ -447,15 +458,18 @@ async fn pump_events(
                 }
             }
             BotEvent::Chat(msg) => {
-                if msg.sender_pubkey == own_key
+                if msg.sender_pubkey == own_account
                     || bot.current_channel().await != Some(msg.channel_id)
                 {
                     continue;
                 }
-                let sender = lock(&peers)
-                    .values()
-                    .find(|u| u.name == msg.sender_nickname && u.session_id != own_session)
-                    .cloned()
+                // Display names are not unique: find the sender by account (any of its devices).
+                let sender = bot
+                    .peers()
+                    .await
+                    .iter()
+                    .find(|p| p.account_id == msg.sender_pubkey)
+                    .map(user_from)
                     .unwrap_or_else(|| User {
                         name: msg.sender_nickname.clone(),
                         ..unknown_user(0)
@@ -504,9 +518,18 @@ async fn pump_events(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mumina_session::AuthErrorCode;
+
+    fn auth_error(code: AuthErrorCode) -> BotError {
+        BotError::Client(ClientError::Auth {
+            code,
+            reason: "refused".into(),
+        })
+    }
 
     #[test]
     fn parses_hosts_and_invite_uris() {
+        let parse_server = |link: &str| parse_link("MUMINA_SERVER", link);
         let t = parse_server("example.org").expect("host");
         assert_eq!((t.host.as_str(), t.port), ("example.org", 7474));
         let t = parse_server("10.0.0.2:9000").expect("host:port");
@@ -515,8 +538,12 @@ mod tests {
         let t = parse_server(&format!("mumina://chat.example:7475#{fp}")).expect("invite");
         assert_eq!((t.host.as_str(), t.port), ("chat.example", 7475));
         assert_eq!(t.fingerprint, Some([0xab; 32]));
+        let t = parse_server(&format!("mumina://chat.example?invite=abc123#{fp}")).expect("bot");
+        assert_eq!((t.host.as_str(), t.port), ("chat.example", 7474));
         let err = parse_server("host:notaport").expect_err("bad port");
         assert!(err.is_fatal());
+        let err = parse_server("mumina://host:notaport?invite=s3cret").expect_err("bad port");
+        assert!(!err.to_string().contains("s3cret"), "{err}");
     }
 
     #[test]
@@ -529,7 +556,13 @@ mod tests {
                 expected: "a".into(),
                 actual: "b".into(),
             },
-            BotError::Client(ClientError::AuthRejected("bad password".into())),
+            BotError::NoAccount,
+            auth_error(AuthErrorCode::InvalidInvite),
+            auth_error(AuthErrorCode::AccountDisabled),
+            BotError::Client(ClientError::ProtocolMismatch {
+                server: 8,
+                client: 9,
+            }),
             BotError::Config("no channel named 'x'".into()),
         ];
         for err in fatal {
@@ -538,6 +571,8 @@ mod tests {
         let transient = [
             BotError::Config("timed out connecting to 1.2.3.4:7474".into()),
             BotError::Config("cannot resolve example.org: nope".into()),
+            auth_error(AuthErrorCode::ServerFull),
+            auth_error(AuthErrorCode::TooManyAttempts),
             BotError::Client(ClientError::ChannelClosed),
             BotError::Io(std::io::Error::other("reset")),
         ];
@@ -552,6 +587,11 @@ mod tests {
             .expect("defaults")
             .mumina;
         config.server = "host:notaport".into();
-        assert!(NativeTransport::new(config).is_err_and(|e| e.is_fatal()));
+        assert!(NativeTransport::new(config.clone()).is_err_and(|e| e.is_fatal()));
+        config.server = String::new();
+        config.invite = Some("mumina://example.org?invite=not/valid".into());
+        assert!(NativeTransport::new(config.clone()).is_err_and(|e| e.is_fatal()));
+        config.invite = Some("mumina://example.org?invite=abc123".into());
+        assert!(NativeTransport::new(config).is_ok());
     }
 }

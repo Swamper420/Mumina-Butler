@@ -10,7 +10,7 @@ use tracing::{debug, info, warn};
 
 use super::Butler;
 use crate::audio::manager::{AudioManager, AudioManagerConfig, VoiceClip};
-use crate::transport::User;
+use crate::transport::{SessionId, User};
 
 #[derive(Debug)]
 pub enum PipelineEvent {
@@ -18,8 +18,8 @@ pub enum PipelineEvent {
         user: User,
         pcm: Vec<i16>,
     },
-    /// The speaker left: drop their buffer and wake word state.
-    RemoveUser(String),
+    /// The session left: drop its buffer and wake word state.
+    RemoveUser(SessionId),
     /// Drop everything (reconnect).
     Reset,
 }
@@ -54,34 +54,38 @@ async fn handle_event(butler: &Arc<Butler>, manager: &mut AudioManager, event: P
             if !manager.accepts(&user) || pcm.is_empty() {
                 return;
             }
-            manager.push(&user.name, &pcm, Instant::now());
+            let session = user.session_id;
+            manager.push(&user, &pcm, Instant::now());
             if butler.detector.is_some()
-                && !manager.wake_detected(&user.name)
-                && detect_wake(butler, &user.name, pcm).await
+                && !manager.wake_detected(session)
+                && detect_wake(butler, session, pcm).await
             {
-                manager.mark_wake_detected(&user.name);
+                manager.mark_wake_detected(session);
                 on_wake(butler, &user.name);
             }
         }
-        PipelineEvent::RemoveUser(name) => {
-            manager.remove_user(&name);
+        PipelineEvent::RemoveUser(session) => {
+            manager.remove_user(session);
             if let Some(detector) = &butler.detector {
-                detector.reset(&name);
+                detector.remove(&session.to_string());
             }
         }
         PipelineEvent::Reset => {
             manager.clear();
+            // The next connection hands out session ids afresh.
+            if let Some(detector) = &butler.detector {
+                detector.clear();
+            }
         }
     }
 }
 
 /// Feed the detector off the async workers; `true` when the wake word fired.
-async fn detect_wake(butler: &Butler, stream: &str, pcm: Vec<i16>) -> bool {
+async fn detect_wake(butler: &Butler, session: SessionId, pcm: Vec<i16>) -> bool {
     let Some(detector) = butler.detector.clone() else {
         return false;
     };
-    let stream = stream.to_string();
-    match tokio::task::spawn_blocking(move || detector.feed(&stream, &pcm)).await {
+    match tokio::task::spawn_blocking(move || detector.feed(&session.to_string(), &pcm)).await {
         Ok(Ok(detection)) => detection.triggered,
         Ok(Err(err)) => {
             warn!(%err, "wake word inference failed");
@@ -107,8 +111,8 @@ fn on_wake(butler: &Butler, user: &str) {
 pub fn poll(butler: &Arc<Butler>, manager: &mut AudioManager, now: Instant) {
     let outcome = manager.poll(now, butler.detector.is_some());
     if let Some(detector) = &butler.detector {
-        for name in &outcome.ended {
-            detector.reset(name);
+        for session in &outcome.ended {
+            detector.reset(&session.to_string());
         }
     }
     if !butler.state.listening() {

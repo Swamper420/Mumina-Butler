@@ -1,5 +1,8 @@
-//! Silence-threshold segmentation of per-speaker voice streams into utterance clips, plus
-//! filtering of ignored users and other bots.
+//! Silence-threshold segmentation of voice streams into utterance clips, plus filtering of
+//! ignored users and other bots.
+//!
+//! Streams are kept per session, not per name: one account may talk from several devices at once,
+//! and all of them carry its display name.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -7,7 +10,7 @@ use std::time::{Duration, Instant};
 use super::buffer::ClipBuffer;
 use super::samples_for;
 use crate::config::{AudioConfig, MuminaConfig};
-use crate::transport::User;
+use crate::transport::{SessionId, User};
 
 #[derive(Debug, Clone)]
 pub struct AudioManagerConfig {
@@ -46,12 +49,13 @@ pub struct VoiceClip {
 pub struct PollOutcome {
     /// Utterances to transcribe.
     pub clips: Vec<VoiceClip>,
-    /// Speakers whose utterance ended (transcribed or discarded): reset their wake word state.
-    pub ended: Vec<String>,
+    /// Sessions whose utterance ended (transcribed or discarded): reset their wake word state.
+    pub ended: Vec<SessionId>,
 }
 
 #[derive(Debug)]
 struct UserStream {
+    name: String,
     buffer: ClipBuffer,
     wake_detected: bool,
 }
@@ -59,7 +63,7 @@ struct UserStream {
 #[derive(Debug)]
 pub struct AudioManager {
     config: AudioManagerConfig,
-    streams: HashMap<String, UserStream>,
+    streams: HashMap<SessionId, UserStream>,
 }
 
 impl AudioManager {
@@ -84,28 +88,31 @@ impl AudioManager {
     }
 
     /// Buffer a voice packet from `user` received at `now`.
-    pub fn push(&mut self, user: &str, pcm: &[i16], now: Instant) {
+    pub fn push(&mut self, user: &User, pcm: &[i16], now: Instant) {
         let max = self.config.max_samples;
-        self.streams
-            .entry(user.to_string())
+        let stream = self
+            .streams
+            .entry(user.session_id)
             .or_insert_with(|| UserStream {
+                name: String::new(),
                 buffer: ClipBuffer::new(max),
                 wake_detected: false,
-            })
-            .buffer
-            .push(pcm, now);
+            });
+        // People can rename themselves while connected.
+        stream.name.clone_from(&user.name);
+        stream.buffer.push(pcm, now);
     }
 
-    /// Record that the wake word was heard in `user`'s current utterance.
-    pub fn mark_wake_detected(&mut self, user: &str) {
-        if let Some(stream) = self.streams.get_mut(user) {
+    /// Record that the wake word was heard in `session`'s current utterance.
+    pub fn mark_wake_detected(&mut self, session: SessionId) {
+        if let Some(stream) = self.streams.get_mut(&session) {
             stream.wake_detected = true;
         }
     }
 
     #[must_use]
-    pub fn wake_detected(&self, user: &str) -> bool {
-        self.streams.get(user).is_some_and(|s| s.wake_detected)
+    pub fn wake_detected(&self, session: SessionId) -> bool {
+        self.streams.get(&session).is_some_and(|s| s.wake_detected)
     }
 
     /// Close every utterance followed by at least `silence_threshold` of silence.
@@ -114,7 +121,7 @@ impl AudioManager {
     /// discarded; utterances shorter than `min_samples` are always discarded.
     pub fn poll(&mut self, now: Instant, wake_required: bool) -> PollOutcome {
         let mut outcome = PollOutcome::default();
-        for (name, stream) in &mut self.streams {
+        for (session, stream) in &mut self.streams {
             let silent = stream
                 .buffer
                 .last_packet()
@@ -124,25 +131,25 @@ impl AudioManager {
             }
             let samples = stream.buffer.take();
             let woke = std::mem::take(&mut stream.wake_detected);
-            outcome.ended.push(name.clone());
+            outcome.ended.push(*session);
             if wake_required && !woke {
                 continue;
             }
             if samples.len() >= self.config.min_samples {
                 outcome.clips.push(VoiceClip {
-                    user: name.clone(),
+                    user: stream.name.clone(),
                     samples,
                 });
             }
         }
-        outcome.ended.sort();
+        outcome.ended.sort_unstable();
         outcome.clips.sort_by(|a, b| a.user.cmp(&b.user));
         outcome
     }
 
     /// Forget a speaker entirely (they left).
-    pub fn remove_user(&mut self, user: &str) {
-        self.streams.remove(user);
+    pub fn remove_user(&mut self, session: SessionId) {
+        self.streams.remove(&session);
     }
 
     /// Drop all buffered audio (e.g. after a reconnect, or when listening is turned off).
@@ -164,6 +171,13 @@ mod tests {
             ignore_bot_audio: ignore_bots,
             own_name: "Obama".into(),
         })
+    }
+
+    fn speaker(session_id: SessionId, name: &str) -> User {
+        User {
+            session_id,
+            ..user(name, false)
+        }
     }
 
     fn user(name: &str, is_bot: bool) -> User {
@@ -189,8 +203,8 @@ mod tests {
     fn segments_on_silence_and_enforces_min_length() {
         let mut m = manager(true);
         let t0 = Instant::now();
-        m.push("alice", &[1; 200], t0);
-        m.push("bob", &[1; 50], t0);
+        m.push(&speaker(1, "alice"), &[1; 200], t0);
+        m.push(&speaker(2, "bob"), &[1; 50], t0);
         // Still speaking: nothing yet.
         assert!(
             m.poll(t0 + Duration::from_millis(300), false)
@@ -202,7 +216,7 @@ mod tests {
         assert_eq!(out.clips[0].user, "alice");
         assert_eq!(out.clips[0].samples.len(), 200);
         // bob's clip was too short, but his utterance still ended.
-        assert_eq!(out.ended, vec!["alice", "bob"]);
+        assert_eq!(out.ended, vec![1, 2]);
         assert!(m.poll(t0 + Duration::from_secs(5), false).clips.is_empty());
     }
 
@@ -210,23 +224,41 @@ mod tests {
     fn wake_requirement_discards_unwoken_utterances() {
         let mut m = manager(true);
         let t0 = Instant::now();
-        m.push("alice", &[1; 200], t0);
-        m.push("bob", &[1; 200], t0);
-        m.mark_wake_detected("bob");
-        assert!(m.wake_detected("bob"));
+        m.push(&speaker(1, "alice"), &[1; 200], t0);
+        m.push(&speaker(2, "bob"), &[1; 200], t0);
+        m.mark_wake_detected(2);
+        assert!(m.wake_detected(2));
         let out = m.poll(t0 + Duration::from_secs(1), true);
         assert_eq!(out.clips.len(), 1);
         assert_eq!(out.clips[0].user, "bob");
-        assert!(!m.wake_detected("bob"));
+        assert!(!m.wake_detected(2));
+    }
+
+    #[test]
+    fn devices_of_one_account_are_separate_speakers() {
+        let mut m = manager(true);
+        let t0 = Instant::now();
+        let (pc, phone) = (speaker(1, "alice"), speaker(2, "alice"));
+        m.push(&pc, &[1; 200], t0);
+        m.push(&phone, &[2; 300], t0);
+        m.push(&pc, &[1; 200], t0);
+        m.mark_wake_detected(1);
+        assert!(!m.wake_detected(2));
+        // One device leaving keeps what the other one said.
+        m.remove_user(2);
+        let out = m.poll(t0 + Duration::from_secs(1), true);
+        assert_eq!(out.clips.len(), 1);
+        assert_eq!(out.clips[0].user, "alice");
+        assert_eq!(out.clips[0].samples, vec![1; 400]);
     }
 
     #[test]
     fn clear_and_remove_drop_audio() {
         let mut m = manager(true);
         let t0 = Instant::now();
-        m.push("alice", &[1; 200], t0);
-        m.remove_user("alice");
-        m.push("bob", &[1; 200], t0);
+        m.push(&speaker(1, "alice"), &[1; 200], t0);
+        m.remove_user(1);
+        m.push(&speaker(2, "bob"), &[1; 200], t0);
         m.clear();
         assert_eq!(
             m.poll(t0 + Duration::from_secs(1), false),

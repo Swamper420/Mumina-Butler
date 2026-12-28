@@ -28,26 +28,44 @@ ONNX Runtime, without any helper process.
 - [ONNX Runtime](https://onnxruntime.ai) shared library (`libonnxruntime.so`) for the wake word.
   On Arch: `pacman -S onnxruntime`; elsewhere point `ONNXRUNTIME_LIB_PATH` at the library. Without
   it the bot still runs, in activation-keyword mode.
-- A Mumina server v8.0 or newer (wire protocol v8) with bots allowed (`allow_bots = true`, the
+- A Mumina server v9.0 or newer (wire protocol v9) with bots allowed (`allow_bots = true`, the
   default). Older servers refuse the connection with a protocol mismatch (exit code 2).
 - Ollama, an STT server and a TTS server reachable over HTTP
-- Optional: `mumina-music-bot` (Mumina v8.0 or newer) on the same server
+- Optional: `mumina-music-bot` (Mumina v9.0 or newer) on the same server
   for music; `ffmpeg` only if
   `TTS_RESPONSE_FORMAT` is not `wav`
 
 ## Quick start
 
 ```bash
-cp .env.example .env     # set MUMINA_SERVER (invite URI), MUMINA_PASSWORD, service URLs
+cp .env.example .env     # set MUMINA_BOT_INVITE, service URLs
 ollama pull gemma4-e2b   # or any model; set OLLAMA_MODEL
 cargo build --release
 ./target/release/mumina-butler
 ```
 
-The first connection needs the server certificate. Use the invite URI
-(`mumina://host:7474#sha256:...`) as `MUMINA_SERVER`, set `MUMINA_FINGERPRINT`, or set
-`MUMINA_TRUST_ON_FIRST_USE=True` once. The pin is saved in `data/mumina/known_servers.txt` and the
-bot's identity key in `data/mumina/identity.key`.
+### Joining a server
+
+Mumina v9 has no server password: a new Butler joins with a **bot invite**. Make one on the server
+and set the printed link as `MUMINA_BOT_INVITE`:
+
+```bash
+mumina-server invite create --role bot --config /var/lib/mumina/mumina-server.toml
+```
+
+The link names the server and pins its certificate, so `MUMINA_SERVER` can stay empty. The invite is
+used once, to create the Butler's account. After that the Butler signs in with its key in
+`data/mumina/identity.key`. Keep that file: without it the Butler needs a new invite. If you remove
+the invite from `.env` afterwards, set `MUMINA_SERVER` to the server's address; the certificate pin
+is saved in `data/mumina/known_servers.txt`.
+
+**Upgrading from Mumina v8:** the server turns every known identity into an account, so a Butler
+that keeps its `data/mumina/` needs no invite. Keep `MUMINA_SERVER` as it is and remove
+`MUMINA_PASSWORD`, which is ignored.
+
+Without an invite link, the first connection needs the certificate from a
+`mumina://host:7474#sha256:...` link in `MUMINA_SERVER`, from `MUMINA_FINGERPRINT`, or from setting
+`MUMINA_TRUST_ON_FIRST_USE=True` once.
 
 The wake word models (`melspectrogram.onnx`, `embedding_model.onnx`, `hey_jarvis_v0.1.onnx`) are
 downloaded into `data/wakeword/` on first start (`WAKEWORD_AUTO_DOWNLOAD=True`). Set
@@ -60,7 +78,7 @@ Logging uses `RUST_LOG` (default `info`; e.g. `RUST_LOG=mumina_butler=debug`).
 | Code | Meaning |
 |---|---|
 | `0` | Clean shutdown (SIGINT / SIGTERM) |
-| `2` | Fatal: invalid configuration, wrong password, certificate pin mismatch, Mumina protocol mismatch, unknown target channel. Retrying cannot help. |
+| `2` | Fatal: invalid configuration, no account on the server, invalid invite, certificate pin mismatch, Mumina protocol mismatch, unknown target channel. Retrying cannot help. |
 | `1` | Any other error |
 
 Transient disconnects never exit: the bot waits `MUMINA_RECONNECT_DELAY` seconds and reconnects.
@@ -160,7 +178,7 @@ explanation. The groups are:
 
 | Group | Variables |
 |---|---|
-| Mumina | `MUMINA_SERVER`, `MUMINA_PASSWORD`, `MUMINA_FINGERPRINT`, `MUMINA_TRUST_ON_FIRST_USE`, `MUMINA_DATA_DIR`, `MUMINA_BOT_USERNAME`, `MUMINA_TARGET_CHANNEL`, `MUMINA_IGNORED_USERS`, `MUMINA_BITRATE_KBPS`, `MUMINA_RECONNECT_DELAY`, `MUMINA_MUSIC_BOT`, `MUMINA_MUSIC_CHAT_FALLBACK`, `IGNORE_BOT_AUDIO` |
+| Mumina | `MUMINA_SERVER`, `MUMINA_BOT_INVITE`, `MUMINA_FINGERPRINT`, `MUMINA_TRUST_ON_FIRST_USE`, `MUMINA_DATA_DIR`, `MUMINA_BOT_USERNAME`, `MUMINA_TARGET_CHANNEL`, `MUMINA_IGNORED_USERS`, `MUMINA_BITRATE_KBPS`, `MUMINA_RECONNECT_DELAY`, `MUMINA_MUSIC_BOT`, `MUMINA_MUSIC_CHAT_FALLBACK`, `IGNORE_BOT_AUDIO` |
 | LLM | `OLLAMA_HOST`, `OLLAMA_MODEL`, `LLM_DISABLE_THINKING`, `OLLAMA_THINK`, `OLLAMA_THINK_BUFFER`, `LLM_TEMPERATURE`, `LLM_TOP_K`, `LLM_TOP_P`, `LLM_REPEAT_PENALTY`, `LLM_REPEAT_LAST_N`, `LLM_MAX_TOKENS`, `LLM_CONTEXT_SIZE`, `LLM_MAX_HISTORY`, `OLLAMA_KEEP_ALIVE`, `OLLAMA_TIMEOUT`, `OLLAMA_CONNECT_TIMEOUT`, `MEMORY_ENABLED`, `SYSTEM_PROMPT` |
 | Web search | `WEB_SEARCH_ENABLED`, `WEB_SEARCH_MAX_RESULTS` |
 | STT | `STT_API_URL`, `STT_BEAM_SIZE`, `STT_VAD_FILTER`, `STT_WORD_TIMESTAMPS`, `STT_INITIAL_PROMPT`, `STT_TIMEOUT` |

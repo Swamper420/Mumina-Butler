@@ -373,7 +373,9 @@ impl Butler {
                 TransportEvent::UserMoved { user, .. } => self.welcome(&user).await,
                 TransportEvent::UserJoined(_) => {}
                 TransportEvent::UserLeft(user) => {
-                    let _ = pipeline.send(PipelineEvent::RemoveUser(user.name)).await;
+                    let _ = pipeline
+                        .send(PipelineEvent::RemoveUser(user.session_id))
+                        .await;
                 }
                 TransportEvent::Disconnected { reason } => {
                     warn!(%reason, "disconnected from Mumina");

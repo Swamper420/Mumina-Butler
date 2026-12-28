@@ -29,6 +29,10 @@ pub trait WakeWordDetector: Send + Sync {
     fn feed(&self, stream: &str, pcm_48k: &[i16]) -> Result<WakeDetection>;
     /// Forget a stream's audio context and hit count (after each utterance).
     fn reset(&self, stream: &str);
+    /// Drop a stream entirely (its speaker left).
+    fn remove(&self, stream: &str);
+    /// Drop every stream (reconnect).
+    fn clear(&self);
     /// Spoken forms of the loaded models (e.g. `hey jarvis`), stripped from transcripts.
     fn keywords(&self) -> Vec<String>;
 }
@@ -159,6 +163,14 @@ impl WakeWordDetector for StreamingDetector {
         }
     }
 
+    fn remove(&self, stream: &str) {
+        lock(&self.streams).remove(stream);
+    }
+
+    fn clear(&self) {
+        lock(&self.streams).clear();
+    }
+
     fn keywords(&self) -> Vec<String> {
         self.keywords.clone()
     }
@@ -243,6 +255,13 @@ mod tests {
         assert_eq!(resets.load(Ordering::SeqCst), 1);
         assert!(!det.feed("bob", &frame48(900)).expect("feed").triggered);
         det.reset("nobody");
+
+        // Removed and cleared streams start over with a fresh scorer.
+        det.remove("bob");
+        assert!(!det.feed("bob", &frame48(900)).expect("feed").triggered);
+        det.clear();
+        assert!(!det.feed("bob", &frame48(900)).expect("feed").triggered);
+        assert_eq!(lock(&det.streams).len(), 1);
     }
 
     #[test]

@@ -42,6 +42,7 @@ Mumina-Butler/
 │   ├── main.rs                  # CLI/env bootstrap, tracing init, exit code mapping, signal handling
 │   ├── lib.rs                   # Module exports for integration tests
 │   ├── config.rs                # Typed, validated Config loaded once from env/.env
+│   ├── config/env.rs            # Typed env variable accessors used by config.rs
 │   ├── error.rs                 # Domain error enum (distinguishing Fatal vs Transient)
 │   ├── util.rs                  # Poison-tolerant locking, whitespace / spoken-text cleanup
 │   ├── bot/
@@ -109,7 +110,7 @@ Mumina-Butler/
   - `tokio_util::sync::CancellationToken` for clean `SIGINT`/`SIGTERM` shutdown of all background tasks (reconnect loop, audio worker, TTS worker, reminders, hourly report).
 - **Fatal vs. Transient exit codes**:
   - Transient network/server disconnects: log error, back off by `MUMINA_RECONNECT_DELAY`, reconnect.
-  - Fatal errors (invalid config, bad password, certificate pin mismatch, unknown target channel): exit with **code `2`**. This preserves compatibility with `mumina-butler.service` (`RestartPreventExitStatus=2`).
+  - Fatal errors (invalid config, no account / bad invite, certificate pin mismatch, unknown target channel): exit with **code `2`**. This preserves compatibility with `mumina-butler.service` (`RestartPreventExitStatus=2`).
 
 ### 2.3 Trait Boundaries (Mandatory for Testability)
 
@@ -136,7 +137,7 @@ Every external side effect MUST live behind an `async_trait` (or native async tr
 - Load `.env` via `dotenvy` (optional if file is absent) and parse into a strongly typed `Config` struct once at startup.
 - **No `MUMBLE_*` env variables, no `VOICE_BACKEND`, no `MUSIC_BOT`, no `MUMINA_BRIDGE_PATH`.**
 - Preserve existing `MUMINA_*`, `OLLAMA_*`, `LLM_*`, `STT_*`, `TTS_*`, `WAKEWORD_*`, `ACTIVATION_KEYWORDS`, `SHUTUP_KEYWORDS`, `FAST_AUDIO_*`, `SILENCE_THRESHOLD`, `MIN_AUDIO_LENGTH`, `MAX_AUDIO_BUFFER_SECONDS`, `HOURLY_REPORT_ENABLED`, `SAYSAVE_SAVE_DIR`, `WEB_SEARCH_*`, and `RECOMMENDER_*` variable names and defaults where they still apply, plus `WAKEWORD_BARGE_IN` (default `true`) for wake-word interruption and `VOICE_INTENT_LLM_ENABLED`, `VOICE_INTENT_LLM_MAX_WORDS`, and `VOICE_INTENT_LLM_MIN_CONFIDENCE` for Tier 2 misheard/natural-command recovery.
-- Rust-rewrite additions: `WAKEWORD_MODEL_DIR` (ONNX model directory, default `data/wakeword`), `WAKEWORD_AUTO_DOWNLOAD` (fetch missing openWakeWord models on startup, default `true`), `WAKEWORD_LIBRARY=none` (keyword-only mode), `ONNXRUNTIME_LIB_PATH` (explicit `libonnxruntime.so`; ONNX Runtime is loaded dynamically), `MUSIC_CATALOG_FILE` (default `data/music_catalog.toml`), `MUSIC_DISLIKES_FILE`, `RECOMMENDER_ARTIST_COOLDOWN`, `RECOMMENDER_USE_DEEZER`, `RECOMMENDER_VERIFY_CACHE_SIZE`, `MUMINA_MUSIC_BOT` (music bot nickname to control, default: the one in our channel), `MUMINA_MUSIC_CHAT_FALLBACK` (post `!` chat commands when no music-bot panel is reachable, default `true`).
+- Rust-rewrite additions: `WAKEWORD_MODEL_DIR` (ONNX model directory, default `data/wakeword`), `WAKEWORD_AUTO_DOWNLOAD` (fetch missing openWakeWord models on startup, default `true`), `WAKEWORD_LIBRARY=none` (keyword-only mode), `ONNXRUNTIME_LIB_PATH` (explicit `libonnxruntime.so`; ONNX Runtime is loaded dynamically), `MUSIC_CATALOG_FILE` (default `data/music_catalog.toml`), `MUSIC_DISLIKES_FILE`, `RECOMMENDER_ARTIST_COOLDOWN`, `RECOMMENDER_USE_DEEZER`, `RECOMMENDER_VERIFY_CACHE_SIZE`, `MUMINA_BOT_INVITE` (bot invite link, secret: never log it, use `MuminaConfig::server_address`), `MUMINA_MUSIC_BOT` (music bot nickname to control, default: the one in our channel), `MUMINA_MUSIC_CHAT_FALLBACK` (post `!` chat commands when no music-bot panel is reachable, default `true`).
 - Validate invariants in `Config::from_env()` (e.g., bitrate range 16..=128, non-empty server/username, positive timeouts) and return `ButlerError::FatalConfig` (exit code 2) on invalid config.
 - Never mutate global config at runtime. Runtime-mutable settings (active TTS voice, listening toggle, memory toggle, dynamic system prompt) live in `BotState` (`Arc<RwLock<...>>` or atomics).
 
@@ -144,7 +145,7 @@ Every external side effect MUST live behind an `async_trait` (or native async tr
 
 Target `mumina-music-bot` directly—do **not** build a `botamusique` intermediate command format, and drop legacy commands that `mumina-music-bot` does not support (no `!radio`, no `autoplay` mode).
 
-**Primary path: bot panel requests (no chat).** Mumina's `StreamKind::BotPanel` stream (ADR 0012; Mumina v8.0+, wire protocol v8). `MuminaTransport::send_music` maps each `MusicCommand` to a typed `MusicRequest` (`src/transport/music_panel.rs`), and the server relays it to the music bot with our authenticated session. This works across hosts and posts nothing in chat. `!np` / `!queue` are answered from the published `MusicPanel`, and the volume is read from it too (on connect and before relative changes). Songs to queue (`Search`/`Url`/`Local`) may wait on yt-dlp for up to 120 s, so `Butler::music` hands them to an ordered background worker. Queue edits (`ClearQueue`) carry the panel's `queue_revision`; when the music bot refuses a stale revision, the request is re-planned once against the fresh panel. Refusals are reported in chat. `MUMINA_MUSIC_BOT` picks the bot by nickname; otherwise the one in our channel is used.
+**Primary path: bot panel requests (no chat).** Mumina's `StreamKind::BotPanel` stream (ADR 0012; Mumina v9.0+, wire protocol v9). `MuminaTransport::send_music` maps each `MusicCommand` to a typed `MusicRequest` (`src/transport/music_panel.rs`), and the server relays it to the music bot with our authenticated session. This works across hosts and posts nothing in chat. `!np` / `!queue` are answered from the published `MusicPanel`, and the volume is read from it too (on connect and before relative changes). Songs to queue (`Search`/`Url`/`Local`) may wait on yt-dlp for up to 120 s, so `Butler::music` hands them to an ordered background worker. Queue edits (`ClearQueue`) carry the panel's `queue_revision`; when the music bot refuses a stale revision, the request is re-planned once against the fresh panel. Refusals are reported in chat. `MUMINA_MUSIC_BOT` picks the bot by nickname; otherwise the one in our channel is used.
 
 **Fallback: chat commands.** When no music bot publishes a panel (or the panel stream closed), the `Display` form of `MusicCommand` is posted in chat, unless `MUMINA_MUSIC_CHAT_FALLBACK=false`:
 - Search / play query: `!yplay <query>`
@@ -171,7 +172,7 @@ Prefer well-maintained, mainstream crates and avoid unnecessary bloat:
 | Config & text | `dotenvy`, `regex`, `chrono`, `rand`, `scraper` (or lightweight HTML parsing for DuckDuckGo) |
 | Testing | `tokio::test`, `wiremock` (HTTP service mocks), `tempfile` |
 
-> **Finding (Phase 2)**: `mumina-bot` exposes a library target (`mumina_bot::Bot`, tokio-based, Ed25519 identity + TOFU `known_servers.txt` handled by the crate). It is pinned by git `rev` (v8.0.0, wire protocol v8) in `Cargo.toml` together with `mumina-client-core` (for `ClientError` classification and the `BotPanels` stream) and `mumina-protocol` (typed `MusicRequest`/`MusicPanel`); `ort` and `reqwest` versions are unified with Mumina's.
+> **Finding (Phase 2)**: `mumina-bot` exposes a library target (`mumina_bot::Bot`, tokio-based, Ed25519 identity + TOFU `known_servers.txt` handled by the crate). It is pinned by git `rev` (v9.0.0, wire protocol v9) in `Cargo.toml` together with `mumina-session` (for `ClientError` classification and the `BotPanels` stream) and `mumina-protocol` (typed `MusicRequest`/`MusicPanel`); `ort` and `reqwest` versions are unified with Mumina's.
 >
 > **Note on `mumina-bot` crate**: Before writing `src/transport/native.rs`, inspect the upstream `mumina-bot` repository/crate API (Cargo features, public types, async runtime expectations, Ed25519 identity & TOFU storage). If `mumina-bot` does not expose a library target yet or requires a specific feature flag, document the exact finding and surface it cleanly rather than hacking around it.
 
@@ -200,7 +201,7 @@ Execute phases in order. **Do not start the next phase until the current phase's
 
 ### Phase 2: Native Mumina Transport (`src/transport/native.rs`)
 - Integrate `mumina-bot` crate into `Cargo.toml` and implement `MuminaTransport`.
-- Wire Ed25519 identity persistence (`MUMINA_DATA_DIR/identity.key`), TOFU / fingerprint pinning (`known_servers.txt`), invite URI parsing (`mumina://host:port#sha256:...`), channel join, plain-text chat (with 16 KiB UTF-8 safe truncation), attachment upload (`?saysave`), and 48 kHz mono PCM voice send/receive.
+- Wire Ed25519 identity persistence (`MUMINA_DATA_DIR/identity.key`), TOFU / fingerprint pinning (`known_servers.txt`), invite link parsing (`mumina://host:port?invite=...#sha256:...`; protocol v9 has no server password, `MUMINA_BOT_INVITE` is redeemed once to create the bot's account), channel join, plain-text chat (with 16 KiB UTF-8 safe truncation), attachment upload (`?saysave`), and 48 kHz mono PCM voice send/receive.
 - Map auth/pin/channel errors to `ButlerError::Fatal`.
 - **Gate**: `cargo build` succeeds with native `mumina-bot`; unit tests cover URI parsing, UTF-8 truncation, and fatal error mapping.
 

@@ -1,5 +1,6 @@
 //! Timed work: spoken reminders, the hourly room status report and fast-audio precaching.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -34,9 +35,10 @@ pub fn until_next_hour(minute: u32, second: u32) -> Duration {
     Duration::from_secs(3600 - elapsed)
 }
 
-/// Names of people in the room worth reporting on.
+/// Names of people in the room worth reporting on (once each, however many devices they use).
 pub async fn active_users(butler: &Butler) -> Vec<String> {
     let channel = butler.transport.current_channel().await;
+    let mut seen = HashSet::new();
     butler
         .transport
         .users()
@@ -45,6 +47,7 @@ pub async fn active_users(butler: &Butler) -> Vec<String> {
         .filter(|u| !u.is_bot && !butler.is_ignored(&u.name))
         .filter(|u| channel.is_none() || u.channel_id == channel)
         .map(|u| u.name)
+        .filter(|name| seen.insert(name.clone()))
         .collect()
 }
 
