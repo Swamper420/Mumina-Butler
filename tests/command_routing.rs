@@ -63,13 +63,15 @@ async fn ignores_self_ignored_users_and_plain_chat() {
     bot.text("MusicBot", "?ping").await;
     bot.text("Obama", "?ping").await;
     bot.text("alice", "just chatting").await;
-    bot.text("alice", "?unknowncmd").await;
+    bot.text("alice", "??").await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(
         bot.transport.chats().is_empty(),
         "{:?}",
         bot.transport.chats()
     );
+    bot.text("alice", "?unknowncmd").await;
+    assert!(bot.wait_chat("Unknown command. Try ?help").await);
     bot.stop().await.unwrap();
 }
 

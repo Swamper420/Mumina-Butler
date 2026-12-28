@@ -43,6 +43,7 @@ Mumina-Butler/
 │   ├── lib.rs                   # Module exports for integration tests
 │   ├── config.rs                # Typed, validated Config loaded once from env/.env
 │   ├── config/env.rs            # Typed env variable accessors used by config.rs
+│   ├── config/decision.rs       # DECISION_* settings
 │   ├── error.rs                 # Domain error enum (distinguishing Fatal vs Transient)
 │   ├── util.rs                  # Poison-tolerant locking, whitespace / spoken-text cleanup
 │   ├── bot/
@@ -69,6 +70,7 @@ Mumina-Butler/
 │   │   ├── stt.rs               # SttClient trait + HTTP multipart client (`POST /api/v1/transcribe`)
 │   │   ├── tts.rs               # TtsClient trait + HTTP client (`POST /api/v1/tts`, `GET /api/v1/voices`)
 │   │   ├── llm.rs               # LlmClient trait + Ollama streaming client (think control + tag stripping)
+│   │   ├── decide.rs            # DecisionClient trait + OpenAI-compatible client (JSON schema, capped tokens)
 │   │   ├── think.rs             # Pure <think> stripping, reply cleanup, sentence chunking
 │   │   └── search.rs            # WebSearcher trait + DuckDuckGo HTML client + search heuristic
 │   ├── brain/
@@ -87,6 +89,8 @@ Mumina-Butler/
 │   └── commands/
 │       ├── mod.rs               # Shared bilingual EN/FI music-intent classification & command context
 │       ├── intent.rs            # VoiceIntent enum & 2-tier VoiceIntentClassifier (deterministic + gated LLM recovery)
+│       ├── router.rs            # DecisionRouter: exact commands -> decision model -> 2-tier fallback
+│       ├── router_prompt.txt    # Constant decision model instructions (server prompt cache)
 │       ├── text.rs              # `?help`, `?status`, `?say`, `?saysave`, `?voice`, `?play`, `?recommend`, etc.
 │       └── voice.rs             # Wake-word stripping, shut-up fast path, bilingual voice command routing
 └── tests/
@@ -96,8 +100,10 @@ Mumina-Butler/
     ├── recommender.rs           # Catalog, cooldown, dislike, iTunes/Deezer mock verification
     ├── music_commands.rs        # Direct mumina-music-bot command formatting tests
     ├── services.rs              # wiremock STT / TTS / Ollama / DuckDuckGo / Brain tests
+    ├── vague_commands.rs        # Decision model routing, context, fallback, free text in chat
+    ├── live_decision.rs         # Live EN/FI accuracy (only with MUMINA_BUTLER_LIVE_DECISION)
     ├── wakeword_models.rs       # Real openWakeWord ONNX parity test (only with MUMINA_BUTLER_OWW_DIR)
-    └── fixtures/                # Recorded speech for the wake word model test
+    └── fixtures/                # Wake word speech, labelled vague commands (intents.tsv)
 ```
 
 ### 2.2 Concurrency & Lifecycle Model
@@ -124,6 +130,8 @@ Every external side effect MUST live behind an `async_trait` (or native async tr
 - `WebSearcher`: `should_search(&str) -> bool`, `search(&str, usize) -> Result<Vec<SearchResult>>`.
 - `TrackVerifier`: verify/resolve candidate tracks via iTunes/Deezer with bounded TTL cache.
 - `HistoryStore`: load/save played history and dislikes with artist cooldown checks.
+- `DecisionClient`: one schema-constrained JSON answer from the decision model. Always cap `max_tokens` (the model can repeat itself forever) and keep the system prompt constant.
+- `DecisionRouter` (the `VoiceIntentClassifier` used when `DECISION_API_URL` is set): `shut up` and exact commands stay deterministic; everything else goes to the decision model with the `CommandContext` (volume, playback, song, last command) and may yield several intents; invalid answers, errors and timeouts fall back to the 2-tier classifier. After changing `router_prompt.txt`, run `tests/live_decision.rs`, and add new cases to `tests/fixtures/intents.tsv` rather than new trigger words.
 - `VoiceIntentClassifier`: 2-tier voice command routing — Tier 1 deterministic EN/FI trigger fast path (0 ms; `shut up` interruption is always deterministic), Tier 2 gated structured-JSON LLM recovery (`think: false`, `temperature: 0.0`) for short unmatched utterances. Recovers both STT typos (e.g. `"volumj 15"` -> `VoiceIntent::Volume(15)`) and natural/relative EN+FI phrasing (e.g. `"a bit quieter"` / `"hiljemmalle"` -> `VoiceIntent::VolumeDelta(-5)` clamped against tracked `last_volume` in `BotState`, `"louder"` / `"kovemmalle"` -> `VoiceIntent::VolumeDelta(5)`, `"remind me in half an hour"` / `"muistuta puolen tunnin päästä"` -> normalized `VoiceIntent::Remind { seconds, message }`), validated against a strict Rust enum + confidence threshold + argument validation before falling back to free-form chat.
 
 ### 2.4 Audio Format Standard
@@ -137,7 +145,7 @@ Every external side effect MUST live behind an `async_trait` (or native async tr
 - Load `.env` via `dotenvy` (optional if file is absent) and parse into a strongly typed `Config` struct once at startup.
 - **No `MUMBLE_*` env variables, no `VOICE_BACKEND`, no `MUSIC_BOT`, no `MUMINA_BRIDGE_PATH`.**
 - Preserve existing `MUMINA_*`, `OLLAMA_*`, `LLM_*`, `STT_*`, `TTS_*`, `WAKEWORD_*`, `ACTIVATION_KEYWORDS`, `SHUTUP_KEYWORDS`, `FAST_AUDIO_*`, `SILENCE_THRESHOLD`, `MIN_AUDIO_LENGTH`, `MAX_AUDIO_BUFFER_SECONDS`, `HOURLY_REPORT_ENABLED`, `SAYSAVE_SAVE_DIR`, `WEB_SEARCH_*`, and `RECOMMENDER_*` variable names and defaults where they still apply, plus `WAKEWORD_BARGE_IN` (default `true`) for wake-word interruption and `VOICE_INTENT_LLM_ENABLED`, `VOICE_INTENT_LLM_MAX_WORDS`, and `VOICE_INTENT_LLM_MIN_CONFIDENCE` for Tier 2 misheard/natural-command recovery.
-- Rust-rewrite additions: `WAKEWORD_MODEL_DIR` (ONNX model directory, default `data/wakeword`), `WAKEWORD_AUTO_DOWNLOAD` (fetch missing openWakeWord models on startup, default `true`), `WAKEWORD_LIBRARY=none` (keyword-only mode), `ONNXRUNTIME_LIB_PATH` (explicit `libonnxruntime.so`; ONNX Runtime is loaded dynamically), `MUSIC_CATALOG_FILE` (default `data/music_catalog.toml`), `MUSIC_DISLIKES_FILE`, `RECOMMENDER_ARTIST_COOLDOWN`, `RECOMMENDER_USE_DEEZER`, `RECOMMENDER_VERIFY_CACHE_SIZE`, `MUMINA_BOT_INVITE` (bot invite link, secret: never log it, use `MuminaConfig::server_address`), `MUMINA_MUSIC_BOT` (music bot nickname to control, default: the one in our channel), `MUMINA_MUSIC_CHAT_FALLBACK` (post `!` chat commands when no music-bot panel is reachable, default `true`).
+- Rust-rewrite additions: `WAKEWORD_MODEL_DIR` (ONNX model directory, default `data/wakeword`), `WAKEWORD_AUTO_DOWNLOAD` (fetch missing openWakeWord models on startup, default `true`), `WAKEWORD_LIBRARY=none` (keyword-only mode), `ONNXRUNTIME_LIB_PATH` (explicit `libonnxruntime.so`; ONNX Runtime is loaded dynamically), `MUSIC_CATALOG_FILE` (default `data/music_catalog.toml`), `MUSIC_DISLIKES_FILE`, `RECOMMENDER_ARTIST_COOLDOWN`, `RECOMMENDER_USE_DEEZER`, `RECOMMENDER_VERIFY_CACHE_SIZE`, `DECISION_API_URL` / `DECISION_MODEL` / `DECISION_TIMEOUT` (decision model; no URL turns it off), `MUMINA_BOT_INVITE` (bot invite link, secret: never log it, use `MuminaConfig::server_address`), `MUMINA_MUSIC_BOT` (music bot nickname to control, default: the one in our channel), `MUMINA_MUSIC_CHAT_FALLBACK` (post `!` chat commands when no music-bot panel is reachable, default `true`).
 - Validate invariants in `Config::from_env()` (e.g., bitrate range 16..=128, non-empty server/username, positive timeouts) and return `ButlerError::FatalConfig` (exit code 2) on invalid config.
 - Never mutate global config at runtime. Runtime-mutable settings (active TTS voice, listening toggle, memory toggle, dynamic system prompt) live in `BotState` (`Arc<RwLock<...>>` or atomics).
 

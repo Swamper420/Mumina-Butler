@@ -1,0 +1,149 @@
+# Labelled vague / natural / misheard commands for the live decision model test.
+# split <TAB> state <TAB> transcript <TAB> expected
+# expected: alternatives separated by " | ", several actions joined by " & ".
+#   name        action, any argument        name+ / name-   sign of the number
+#   name=N      exact number                name~word       text contains word (case-insensitive)
+# "dev" cases were used to tune the prompt. "held" cases were not, until two of their misses
+# (quarter hours, negation) were fixed; "fresh" cases were written after that.
+dev	volume 50, playing	this is hurting my ears	volume_change-
+dev	volume 50, playing	i can barely hear it	volume_change+
+dev	volume 50, playing	bring it down a notch	volume_change-
+dev	volume 50, playing	crank it all the way up	volume_set=100
+dev	volume 50, playing, last volume_change -10	still too loud	volume_change-
+dev	volume 60, playing, last volume_change 25	whoa too much	volume_change-
+dev	volume 50, playing	set it to about a third	volume_set=33 | volume_set=30
+dev	volume 50, playing	i'm so sick of this one	skip | dislike
+dev	volume 50, playing	please never play this garbage again	dislike
+dev	volume 50, playing	what's this called	now_playing
+dev	volume 50, playing	who sings this	now_playing
+dev	volume 50, playing	what comes after this	queue
+dev	volume 50, playing	hold on a second i'm on the phone	pause
+dev	volume 50, paused	okay i'm back	resume
+dev	volume 50, idle	it's way too quiet in here	recommend | volume_change+
+dev	volume 50, idle	we're having a party put something on	recommend
+dev	volume 50, idle	i want to hear bohemian rhapsody	play~bohemian
+dev	volume 50, idle	something for studying	recommend~stud
+dev	volume 50, playing	i love this keep it on forever	repeat_one
+dev	volume 50, playing	play that from the beginning	seek_to=0
+dev	volume 50, playing	i missed that bit go back a little	seek_by-
+dev	volume 50, playing	next one and a bit louder	skip & volume_change+
+dev	volume 50, idle	poke me in twenty minutes the laundry is done	remind=1200~laundry
+dev	volume 50, playing	mix up the order	shuffle
+dev	volume 50, playing	get rid of everything that's coming up	clear_queue
+dev	volume 50, playing	that's enough music for today	stop
+dev	volume 50, playing	who invented the volume knob	chat
+dev	volume 50, idle	when does the next train leave	chat
+dev	volume 50, playing	i went to a jazz concert yesterday	chat
+dev	volume 50, idle	can you explain how memory works in a computer	chat
+dev	volume 50, playing	mun korvat särkee	volume_change-
+dev	volume 50, playing	ei tästä kuule mitään	volume_change+
+dev	volume 50, playing	laita vähän pienemmälle	volume_change-
+dev	volume 50, playing	nupit kaakkoon	volume_set=100 | volume_change+
+dev	volume 40, playing, last volume_change 10	lisää vaan	volume_change+
+dev	volume 50, playing	puolet hiljempaa	volume_change- | volume_set=25
+dev	volume 50, playing	en jaksa enää tätä biisiä	skip | dislike
+dev	volume 50, playing	älä ikinä soita tätä enää	dislike
+dev	volume 50, playing	mikäs kappale tämä on	now_playing
+dev	volume 50, playing	mitä on tulossa seuraavaksi	queue
+dev	volume 50, playing	oota hetki puhelin soi	pause
+dev	volume 50, paused	no niin jatketaan	resume
+dev	volume 50, idle	täällä on kuolemanhiljaista	recommend | volume_change+
+dev	volume 50, idle	laita jotain mitä voi kuunnella saunassa	recommend~saun
+dev	volume 50, idle	tekis mieli kuulla vähän nightwishiä	play~nightwish
+dev	volume 50, playing	alusta uudestaan	seek_to=0
+dev	volume 50, playing	hyppää minuutti eteenpäin	seek_by=60
+dev	volume 50, playing	vaihda tää ja laita vähän kovempaa	skip & volume_change+
+dev	volume 50, idle	sano mulle puolen tunnin päästä että ruoka on uunissa	remind=1800~ruoka
+dev	volume 50, playing	sekoita järjestys	shuffle
+dev	volume 50, playing	riittää jo tää musiikki	stop
+dev	volume 50, playing	tätä samaa lisää	more_like
+dev	volume 50, idle	kuka keksi musiikin	chat
+dev	volume 50, idle	mitä eroa on jazzilla ja bluesilla	chat
+dev	volume 50, playing	kävin eilen konsertissa	chat
+dev	volume 50, idle	monelta seuraava bussi menee	chat
+held	volume 50, playing	my neighbours are going to complain	volume_change-
+held	volume 20, playing	could you pump it up some	volume_change+
+held	volume 50, playing	mute that	volume_set=0 | pause
+held	volume 50, playing	halfway please	volume_set=50
+held	volume 50, playing, last volume_change -5	a little more	volume_change-
+held	volume 70, playing, last volume_change 25	okay not that much	volume_change-
+held	volume 50, playing	ugh not this song	skip | dislike
+held	volume 50, playing	give me another song	skip
+held	volume 50, playing	which band is this	now_playing
+held	volume 50, playing	what have we got lined up	queue
+held	volume 50, playing	shh someone is at the door	pause | volume_set=0 | volume_change-
+held	volume 50, paused	carry on	resume
+held	volume 50, idle	i'm feeling kind of sad today cheer me up with a tune	recommend
+held	volume 50, idle	some eighties stuff would be nice	recommend~80 | recommend~eight
+held	volume 50, idle	put abba on	play~abba
+held	volume 50, idle	plei sandstorm by darude	play~sandstorm
+held	volume 50, playing	loop this	repeat_one
+held	volume 50, repeat one, playing	okay stop looping it	repeat_off
+held	volume 50, playing	skip the intro	seek_by+ | seek_to
+held	volume 50, playing	jump to two minutes in	seek_to=120
+held	volume 50, idle	in an hour and a half tell me to call mom	remind=5400~mom
+held	volume 50, playing	turn off the music and remind me in ten minutes to sleep	stop & remind=600~sleep
+held	volume 50, playing	more stuff like this	more_like
+held	volume 50, idle	are you alive	ping | status
+held	volume 50, idle	forget everything we talked about	forget
+held	volume 50, idle	how do i skip a class without getting caught	chat
+held	volume 50, idle	how loud is a jet engine	chat
+held	volume 50, playing	don't stop the music	chat
+held	volume 50, idle	what is the best queen album	chat
+held	volume 50, idle	play is important for children	chat
+held	volume 50, playing	naapurit valittaa kohta	volume_change-
+held	volume 20, playing	saisko vähän lisää ääntä	volume_change+
+held	volume 50, playing	mykistä se	volume_set=0 | pause
+held	volume 50, playing	laita ääni kahteenkymppiin	volume_set=20
+held	volume 50, playing, last volume_change -10	vielä hiljemmalle	volume_change-
+held	volume 75, playing, last volume_change 25	hei nyt meni yli	volume_change-
+held	volume 50, playing	ei tätä kiitos	skip | dislike
+held	volume 50, playing	soita joku toinen	skip | recommend
+held	volume 50, playing	kenen biisi tää on	now_playing
+held	volume 50, playing	mitä jonossa on	queue
+held	volume 50, playing	tyhjennä soittolista	clear_queue
+held	volume 50, playing	hetki tauko	pause
+held	volume 50, paused	anna mennä taas	resume
+held	volume 50, idle	jotain rauhallista iltaan	recommend
+held	volume 50, idle	soitappa vaikka eppu normaalia	play~eppu
+held	volume 50, idle	haluun kuulla sen hittibiisin freestyler	play~freestyler
+held	volume 50, idle	vedetään kunnon kasaribileet	recommend
+held	volume 50, playing	tää sama uudestaan ja uudestaan	repeat_one
+held	volume 50, playing	kelaa vähän takas	seek_by-
+held	volume 50, playing	mee kohtaan kaks minuuttia	seek_to=120
+held	volume 50, idle	herätä mut kolmen vartin päästä	remind=2700
+held	volume 50, playing	sammuta musiikki ja muistuta tunnin päästä pyykeistä	stop & remind=3600~pyyk
+held	volume 50, playing	vähän hiljemmalle ja kerro mikä tää on	volume_change- & now_playing
+held	volume 50, idle	toimiiko kaikki niinku pitää	status
+held	volume 50, idle	kerro joku hyvä vitsi	chat
+held	volume 50, idle	paljonko kello on	chat
+held	volume 50, playing	älä lopeta	chat
+held	volume 50, idle	mikä on suomen suosituin bändi	chat
+held	volume 50, idle	mun koira pelkää kovia ääniä	chat | volume_change-
+held	volume 50, idle	mitä tarkoittaa pysäytyskuva	chat
+dev	volume 50, playing "Queen - Radio Ga Ga"	play another one from this band	play~queen
+dev	volume 50	vähän hiljempaa kiitos	volume_change-
+held	volume 50, playing "Nightwish - Nemo"	soita tältä bändiltä jotain muuta	play~nightwish
+held	volume 50, playing "ABBA - Waterloo"	who is this again	now_playing
+held	volume 50	this is way too loud man	volume_change-
+held	volume 50	laita soimaan darude	play~darude
+fresh	volume 50, idle	muistuta mua kolmen vartin kuluttua palaverista	remind=2700~palaver
+fresh	volume 50, idle	puolentoista tunnin päästä pitäis lähteä salille huomauta siitä	remind=5400~sali
+fresh	volume 50, idle	give me a shout in three quarters of an hour to check the oven	remind=2700~oven
+fresh	volume 50, playing	älä vaihda tätä	chat | repeat_one
+fresh	volume 50, playing	please don't skip this one	chat | repeat_one
+fresh	volume 50, playing	laita musiikki vähän hiljaa	volume_change-
+fresh	volume 50, playing	dial it back some would you	volume_change-
+fresh	volume 30, playing	eihän tätä kuule keittiöön asti	volume_change+
+fresh	volume 50, playing	yök mitä roskaa	skip | dislike
+fresh	volume 50, playing	mikä bändi	now_playing
+fresh	volume 50, idle	i need something to wake me up	recommend
+fresh	volume 50, idle	soita jotain mun mummolle sopivaa	recommend~mumm | recommend~iskelm
+fresh	volume 50, idle	put on that song africa by toto	play~africa
+fresh	volume 50, playing "Darude - Sandstorm"	keep going in this style	more_like
+fresh	volume 50, playing	start this over and turn it up	seek_to=0 & volume_change+
+fresh	volume 50, playing	hiljennä vähän ja soita seuraavaksi abbaa	volume_change- & play~abba
+fresh	volume 50, idle	why do people like loud music	chat
+fresh	volume 50, idle	kuinka vanha metallica on bändinä	chat
+fresh	volume 50, playing	kiitos hyvä biisi	chat
+fresh	volume 50, playing	mun kaveri soittaa kitaraa	chat

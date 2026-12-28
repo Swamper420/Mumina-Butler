@@ -90,6 +90,55 @@ impl LlmClient for FakeLlm {
     }
 }
 
+/// Scripted decision model: answers are popped in order (`Err` once empty or on `None`).
+#[derive(Default)]
+pub struct FakeDecision {
+    replies: Mutex<VecDeque<Option<String>>>,
+    /// The `state | transcript` line of every request.
+    pub inputs: Mutex<Vec<String>>,
+}
+
+impl FakeDecision {
+    /// Each reply is the content of the `actions` array.
+    pub fn new(replies: &[Option<&str>]) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self {
+            replies: Mutex::new(
+                replies
+                    .iter()
+                    .map(|r| r.map(|actions| format!("{{\"actions\":[{actions}]}}")))
+                    .collect(),
+            ),
+            inputs: Mutex::default(),
+        })
+    }
+
+    pub fn inputs(&self) -> Vec<String> {
+        self.inputs.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl mumina_butler::services::decide::DecisionClient for FakeDecision {
+    async fn decide(
+        &self,
+        _system: &str,
+        user: &str,
+        _schema: &serde_json::Value,
+    ) -> Result<String> {
+        self.inputs.lock().unwrap().push(user.to_string());
+        self.replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .flatten()
+            .ok_or_else(|| ButlerError::service("decision model", "offline"))
+    }
+
+    async fn health_check(&self) -> Result<()> {
+        Ok(())
+    }
+}
+
 /// Verifier backed by a map of lowercase candidate -> canonical.
 #[derive(Default)]
 pub struct FakeVerifier {
@@ -317,6 +366,7 @@ pub fn real_catalog() -> Catalog {
 
 /// Knobs for [`start_bot`].
 pub struct BotOptions {
+    pub decision: Option<Arc<FakeDecision>>,
     pub detector: Option<Arc<dyn WakeWordDetector>>,
     pub llm: FakeLlm,
     pub tts_delay: Duration,
@@ -329,6 +379,7 @@ pub struct BotOptions {
 impl Default for BotOptions {
     fn default() -> Self {
         Self {
+            decision: None,
             detector: None,
             llm: FakeLlm::default(),
             tts_delay: Duration::ZERO,
@@ -404,7 +455,7 @@ pub fn build_bot(opts: BotOptions) -> TestBot {
             }),
             recommender,
             detector: opts.detector,
-            classifier: None,
+            decision: opts.decision.map(|d| d as _),
             chime: opts.chime,
         },
         cancel.clone(),

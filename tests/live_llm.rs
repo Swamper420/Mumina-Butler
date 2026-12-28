@@ -14,6 +14,7 @@ use std::time::Instant;
 
 use mumina_butler::brain::{Brain, Transcript};
 use mumina_butler::commands::intent::{TwoTierClassifier, VoiceIntent, VoiceIntentClassifier};
+use mumina_butler::commands::router::CommandContext;
 use mumina_butler::config::{Config, ThinkSetting};
 use mumina_butler::music::dj::{DjIntent, build_dj_prompt, parse_dj_response};
 use mumina_butler::services::llm::{ChatMessage, ChatRequest, LlmClient, OllamaClient};
@@ -143,7 +144,10 @@ async fn live_tier2_voice_intents() {
     let mut failures = Vec::new();
     for (input, check, expected) in cases {
         let t0 = Instant::now();
-        let got = classifier.classify(input).await;
+        let got = classifier
+            .classify(input, &CommandContext::default())
+            .await
+            .remove(0);
         let ms = t0.elapsed().as_millis();
         let ok = check(&got);
         eprintln!(

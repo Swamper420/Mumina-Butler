@@ -12,6 +12,8 @@ use crate::util::lock;
 
 /// Transcripts kept for DJ context and the hourly report.
 const MAX_TRANSCRIPTS: usize = 50;
+/// How long "a bit more" can refer to the last command.
+const LAST_ACTION_TTL: Duration = Duration::from_secs(120);
 /// The music bot's volume until someone sets it.
 pub const DEFAULT_VOLUME: u8 = 50;
 
@@ -25,6 +27,7 @@ pub struct BotState {
     voice_id: RwLock<String>,
     dynamic_prompt: RwLock<Option<String>>,
     transcripts: Mutex<VecDeque<Transcript>>,
+    last_action: Mutex<Option<(Instant, String)>>,
 }
 
 impl BotState {
@@ -39,6 +42,7 @@ impl BotState {
             voice_id: RwLock::new(voice_id.to_string()),
             dynamic_prompt: RwLock::new(None),
             transcripts: Mutex::new(VecDeque::new()),
+            last_action: Mutex::new(None),
         }
     }
 
@@ -117,6 +121,19 @@ impl BotState {
             Ok(mut v) => *v = prompt,
             Err(e) => *e.into_inner() = prompt,
         }
+    }
+
+    /// The last command carried out, unless it is too old to refer to.
+    #[must_use]
+    pub fn last_action(&self) -> Option<String> {
+        lock(&self.last_action)
+            .as_ref()
+            .filter(|(at, _)| at.elapsed() < LAST_ACTION_TTL)
+            .map(|(_, action)| action.clone())
+    }
+
+    pub fn set_last_action(&self, action: String) {
+        *lock(&self.last_action) = Some((Instant::now(), action));
     }
 
     pub fn add_transcript(&self, user: &str, text: &str) {

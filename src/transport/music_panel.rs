@@ -11,7 +11,7 @@ use mumina_protocol::{
     MusicStatus, MusicTrack,
 };
 
-use super::{ChannelId, SessionId};
+use super::{ChannelId, MusicState, Playback, SessionId};
 use crate::music::{MusicCommand, RepeatMode, SeekTarget};
 
 /// Most queue entries listed in a `?queue` reply.
@@ -176,6 +176,39 @@ fn clock(ms: u64) -> String {
         format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
     } else {
         format!("{}:{:02}", secs / 60, secs % 60)
+    }
+}
+
+/// Upcoming songs listed in [`MusicState`].
+const UPCOMING: usize = 3;
+
+/// The panel as the rest of the bot sees it.
+#[must_use]
+pub fn state(panel: &MusicPanel) -> MusicState {
+    let next = panel
+        .current_index
+        .and_then(|i| usize::try_from(i).ok())
+        .map_or(0, |i| i + 1);
+    MusicState {
+        volume: panel.volume_pct.min(100),
+        playback: match panel.status {
+            MusicStatus::Playing | MusicStatus::Loading => Playback::Playing,
+            MusicStatus::Paused => Playback::Paused,
+            MusicStatus::Stopped => Playback::Idle,
+        },
+        repeat: match panel.repeat {
+            MusicRepeat::Off => RepeatMode::Off,
+            MusicRepeat::One => RepeatMode::One,
+            MusicRepeat::All => RepeatMode::All,
+        },
+        current: panel.current.as_ref().map(track_label),
+        upcoming: panel
+            .queue
+            .iter()
+            .skip(next)
+            .take(UPCOMING)
+            .map(track_label)
+            .collect(),
     }
 }
 
@@ -395,6 +428,15 @@ mod tests {
         assert!(text.starts_with("Queue (120 songs):\n1. Song 0"));
         assert!(text.contains("\n15. Song 14\n...and 105 more"));
         assert_eq!(clock(3_725_000), "1:02:05");
+    }
+
+    #[test]
+    fn summarizes_the_panel() {
+        let state = state(&playing(0));
+        assert_eq!(state.playback, Playback::Playing);
+        assert_eq!((state.volume, state.repeat), (40, RepeatMode::Off));
+        assert_eq!(state.current.as_deref(), Some("Toto - Africa"));
+        assert_eq!(state.upcoming, ["Rosanna"]);
     }
 
     #[test]

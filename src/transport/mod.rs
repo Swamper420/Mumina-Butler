@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use tokio::sync::mpsc;
 
 use crate::error::Result;
-use crate::music::MusicCommand;
+use crate::music::{MusicCommand, RepeatMode};
 
 pub type SessionId = u16;
 pub type ChannelId = u16;
@@ -69,6 +69,27 @@ pub enum MusicDelivery {
     Unavailable(String),
 }
 
+/// What the music bot is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Playback {
+    Playing,
+    Paused,
+    /// Nothing is playing.
+    Idle,
+}
+
+/// The music bot's state, read from its published panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MusicState {
+    pub volume: u8,
+    pub playback: Playback,
+    pub repeat: RepeatMode,
+    /// `Artist - Title` of the current song.
+    pub current: Option<String>,
+    /// The next few songs.
+    pub upcoming: Vec<String>,
+}
+
 #[async_trait]
 pub trait MuminaTransport: Send + Sync {
     /// Connect, authenticate, join the target channel and return this session's event stream.
@@ -81,9 +102,9 @@ pub trait MuminaTransport: Send + Sync {
     async fn send_chat(&self, text: &str) -> Result<()>;
     /// Send a command straight to the music bot (Mumina bot panel request), without chat.
     async fn send_music(&self, command: &MusicCommand) -> Result<MusicDelivery>;
-    /// The music bot's current volume, read from its published panel (`None` when no music
-    /// bot panel is reachable).
-    async fn music_volume(&self) -> Option<u8>;
+    /// What the music bot is doing, read from its published panel (`None` when no music bot
+    /// panel is reachable).
+    async fn music_state(&self) -> Option<MusicState>;
     /// Upload a file and post it in the bot's channel with a caption.
     async fn upload_attachment(&self, path: &Path, caption: &str) -> Result<()>;
     /// Queue 48 kHz mono PCM to be spoken after anything already queued.

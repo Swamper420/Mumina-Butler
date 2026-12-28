@@ -9,9 +9,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use async_trait::async_trait;
 use tokio::sync::mpsc;
 
-use super::{ChannelId, MuminaTransport, MusicDelivery, TransportEvent, User, prepare_chat};
+use super::{
+    ChannelId, MuminaTransport, MusicDelivery, MusicState, Playback, TransportEvent, User,
+    prepare_chat,
+};
 use crate::error::{ButlerError, Result};
-use crate::music::MusicCommand;
+use crate::music::{MusicCommand, RepeatMode};
 use crate::util::lock;
 
 /// An attachment "uploaded" through the fake.
@@ -29,6 +32,8 @@ struct FakeMusicBot {
     commands: Vec<MusicCommand>,
     /// Refuse every command with this message.
     refuse: Option<String>,
+    /// The current song and the ones after it (empty: nothing plays).
+    songs: Vec<String>,
 }
 
 #[derive(Default)]
@@ -90,6 +95,13 @@ impl FakeTransport {
             volume,
             ..FakeMusicBot::default()
         });
+    }
+
+    /// Make the simulated music bot play the first of `songs`, with the rest queued.
+    pub fn play_songs(&self, songs: &[&str]) {
+        if let Some(music) = lock(&self.state).music.as_mut() {
+            music.songs = songs.iter().map(|s| (*s).to_string()).collect();
+        }
     }
 
     /// Make the simulated music bot refuse every command with `message`.
@@ -239,8 +251,18 @@ impl MuminaTransport for FakeTransport {
         Ok(delivery)
     }
 
-    async fn music_volume(&self) -> Option<u8> {
-        lock(&self.state).music.as_ref().map(|m| m.volume)
+    async fn music_state(&self) -> Option<MusicState> {
+        lock(&self.state).music.as_ref().map(|m| MusicState {
+            volume: m.volume,
+            playback: if m.songs.is_empty() {
+                Playback::Idle
+            } else {
+                Playback::Playing
+            },
+            repeat: RepeatMode::Off,
+            current: m.songs.first().cloned(),
+            upcoming: m.songs.iter().skip(1).cloned().collect(),
+        })
     }
 
     async fn upload_attachment(&self, path: &Path, caption: &str) -> Result<()> {

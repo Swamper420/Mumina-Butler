@@ -111,13 +111,39 @@ start the sentence with an activation keyword ("Obama, …"). Finnish works ever
 | `recommend <vibe>` / `suosittele …` | DJ pick |
 | `more like this` / `samanlaista` · `surprise me` / `yllätä` | Similar to the last track · random pick |
 | `stop` · `pause` · `resume` / `jatka` · `skip` / `seuraava` | Playback |
-| `volume 40` / `äänenvoimakkuus 40` · `louder` / `kovemmalle` · `quieter` / `hiljemmalle` | Volume (relative steps of 15) |
+| `volume 40` / `äänenvoimakkuus 40` · `louder` / `kovemmalle` · `quieter` / `hiljemmalle` | Volume (relative steps of 5) |
 | `repeat <n>` / `toista` · `mode one-shot / repeat / random` | Repeat and playback mode |
 | `file <name>` / `tiedosto` | Play from the music bot's local cache (`!local`) |
 | `remind me in 10 minutes to …` / `muistuta minua 10 minuutin kuluttua …` | Spoken reminder |
+| `what song is this` / `mikä soi` | Says the current song |
 | `forget` / `unohda` · `status` / `tilanne` · `ping` / `oletko siellä` | Memory, status, ping |
 | `shut up` / `ole hiljaa` | Stop speaking immediately (never sent to the LLM) |
 
+#### Just say what you want
+
+With a decision model (`DECISION_API_URL`), commands need no fixed wording. Hints, complaints,
+misheard words and several requests at once all work, in English and Finnish:
+
+| Say | Does |
+|---|---|
+| "my ears hurt" / "mun korvat särkee" | Turns the music down |
+| "a bit more" / "vielä vähän" · "whoa, too much" | Continues / reverses the last change |
+| "I'm so sick of this one" / "en jaksa enää tätä biisiä" | Skips |
+| "never play this garbage again" / "älä ikinä soita tätä enää" | Dislikes and skips the current song |
+| "who sings this" / "kuka tän esittää" · "what comes after this" | Says the current / next songs |
+| "play another one from this band" | Knows which song is playing |
+| "vaihda tää ja laita vähän kovempaa" | Both, in order |
+| "poke me in twenty minutes, the laundry is done" | Reminder |
+| "when does the next train leave" | Conversation, although it contains "next" |
+
+Exact commands (`skip`, `volume 40`, `ole hiljaa`) still run instantly without the model;
+everything else takes about two seconds. If the model fails or takes longer than `DECISION_TIMEOUT`,
+the built-in classifier takes over and the model is retried after 30 seconds. The model is sent
+the transcript, the current song, the volume and the last command.
+
+#### Built-in classifier
+
+Without a decision model, trigger words anywhere in the sentence select the command.
 Short utterances that match no trigger (at most `VOICE_INTENT_LLM_MAX_WORDS` words) are classified
 by the LLM into one of the commands above, using structured JSON output. The result is accepted
 only if it clears `VOICE_INTENT_LLM_MIN_CONFIDENCE` and its arguments validate. Otherwise the
@@ -127,6 +153,7 @@ utterance is answered as conversation.
 
 | Command | Does |
 |---|---|
+| `? <anything>` | Understood like speech: `? a bit quieter`, `? vaihda biisi`. Loose arguments such as `?volume a bit lower` need the decision model |
 | `?help` · `?status` · `?ping` | Command list · component health · pong |
 | `?search <query>` | Web search, summarized aloud |
 | `?say <text>` · `?saysave <text>` | Speak text · speak it and post it as a WAV attachment |
@@ -184,6 +211,7 @@ explanation. The groups are:
 | STT | `STT_API_URL`, `STT_BEAM_SIZE`, `STT_VAD_FILTER`, `STT_WORD_TIMESTAMPS`, `STT_INITIAL_PROMPT`, `STT_TIMEOUT` |
 | TTS | `TTS_API_URL`, `TTS_VOICE`, `TTS_LANGUAGE`, `TTS_SPEED`, `TTS_NUM_STEP`, `TTS_GUIDANCE_SCALE`, `TTS_RESPONSE_FORMAT`, `TTS_SEED`, `TTS_TIMEOUT` |
 | Wake word | `WAKEWORD_LIBRARY`, `WAKEWORD_MODEL_DIR`, `WAKEWORD_BUILTIN_MODELS`, `WAKEWORD_MODEL_PATHS`, `WAKEWORD_AUTO_DOWNLOAD`, `WAKEWORD_THRESHOLD`, `WAKEWORD_CONSECUTIVE_HITS`, `WAKEWORD_BARGE_IN`, `ONNXRUNTIME_LIB_PATH`, `ACTIVATION_KEYWORDS`, `SHUTUP_KEYWORDS` |
+| Decision model | `DECISION_API_URL`, `DECISION_MODEL`, `DECISION_TIMEOUT` |
 | Voice intents | `VOICE_INTENT_LLM_ENABLED`, `VOICE_INTENT_LLM_MAX_WORDS`, `VOICE_INTENT_LLM_MIN_CONFIDENCE` |
 | Audio | `SILENCE_THRESHOLD`, `MIN_AUDIO_LENGTH`, `MAX_AUDIO_BUFFER_SECONDS`, `POLL_RATE`, `CHIME_FILE` |
 | Fast audio | `FAST_AUDIO_RESPONSES_ENABLED`, `FAST_AUDIO_CACHE_DIR`, `FAST_WAKEWORD_RESPONSES`, `FAST_ACTION_<CATEGORY>` |
@@ -199,14 +227,14 @@ bot/               Butler context, reconnect supervisor, speech queue (interrupt
 transport/         MuminaTransport trait; native mumina-bot implementation; music-bot panel
                    requests; test fake
 audio/             48 kHz PCM, WAV, resampling, VAD buffering, openWakeWord (ONNX)
-services/          STT, TTS, Ollama LLM, DuckDuckGo search (each behind a trait)
+services/          STT, TTS, Ollama LLM, decision model, DuckDuckGo search (each behind a trait)
 brain/             system prompt, bounded conversation memory, reply streaming
 music/             mumina-music-bot commands, catalog, verifier, discovery, history, DJ
-commands/          text commands, voice routing, two-tier intent classifier
+commands/          text commands, voice routing, decision model router, two-tier classifier
 ```
 
 Every external side effect sits behind a trait (`MuminaTransport`, `SttClient`, `TtsClient`,
-`LlmClient`, `WebSearcher`, `WakeWordDetector`, `TrackVerifier`, `TrackDiscovery`, `HistoryStore`,
+`LlmClient`, `DecisionClient`, `WebSearcher`, `WakeWordDetector`, `TrackVerifier`, `TrackDiscovery`, `HistoryStore`,
 `VoiceIntentClassifier`), so all behaviour is tested offline. [AGENTS.md](AGENTS.md) is the
 architectural contract.
 
@@ -222,4 +250,9 @@ cargo build --release
 The tests need no network or servers. HTTP services are mocked with `wiremock`, and the bot is
 exercised end to end over an in-memory `FakeTransport`. One extra test checks the real
 openWakeWord models against recorded speech and runs only when `MUMINA_BUTLER_OWW_DIR` points at a
-directory containing the models.
+directory containing the models. Another measures how well the decision model understands the
+English and Finnish phrases in `tests/fixtures/intents.tsv` and needs its server:
+
+```bash
+MUMINA_BUTLER_LIVE_DECISION=https://host cargo test --test live_decision -- --nocapture
+```

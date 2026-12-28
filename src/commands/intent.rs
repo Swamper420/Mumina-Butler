@@ -13,6 +13,7 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 use tracing::{debug, warn};
 
+use super::router::CommandContext;
 use super::{
     PlayRoute, VOLUME_STEP, first_number, has_trigger, parse_voice_reminder, parse_voice_seek,
     route_play_query, strip_triggers, text_after_trigger, triggers,
@@ -55,6 +56,13 @@ pub enum VoiceIntent {
     Seek(SeekTarget),
     PlayFile(String),
     Repeat(i64),
+    /// Say which song is playing.
+    NowPlaying,
+    /// Say what comes next.
+    Queue,
+    ClearQueue,
+    /// Never play the current song again, and skip it.
+    Dislike,
     Remind {
         seconds: u64,
         message: String,
@@ -86,6 +94,24 @@ const MODES: &[&str] = &[
     "oneshot", "one shot", "one-shot", "autoplay", "repeat", "loop", "random", "shuffle",
 ];
 
+/// Whether `content` asks the bot to stop talking. "hiljaa" also means "quietly", so next to a
+/// word for music it is about the volume instead ("laita musiikki hiljaa").
+#[must_use]
+pub fn is_shut_up(content: &str, shutup_keywords: &[String]) -> bool {
+    const MUSIC: &[&str] = &[
+        "musiikki",
+        "musiikkia",
+        "musiikin",
+        "biisi",
+        "biisiä",
+        "soita",
+    ];
+    let about_music = has_trigger(content, MUSIC);
+    shutup_keywords
+        .iter()
+        .any(|k| super::contains_phrase(content, k) && !(about_music && k == "hiljaa"))
+}
+
 /// Deterministic classification of a cleaned, wake-word-stripped utterance.
 #[must_use]
 pub fn classify_tier1(content: &str, shutup_keywords: &[String]) -> Tier1 {
@@ -95,11 +121,14 @@ pub fn classify_tier1(content: &str, shutup_keywords: &[String]) -> Tier1 {
     if c.is_empty() {
         return NoMatch;
     }
-    if shutup_keywords.iter().any(|k| super::contains_phrase(c, k)) {
+    if is_shut_up(c, shutup_keywords) {
         return Matched(I::ShutUp);
     }
     if has_trigger(c, triggers::FORGET) {
         return Matched(I::Forget);
+    }
+    if triggers::NOW_PLAYING.contains(&c) {
+        return Matched(I::NowPlaying);
     }
     if has_trigger(c, triggers::VOLUME) {
         return match first_number(c) {
@@ -313,10 +342,20 @@ pub fn parse_tier2_reply(reply: &str, min_confidence: f32) -> Option<VoiceIntent
     }
 }
 
-/// Routes an utterance to an intent.
+/// Routes an utterance to the intents it asks for, in order (never empty).
 #[async_trait]
 pub trait VoiceIntentClassifier: Send + Sync {
-    async fn classify(&self, content: &str) -> VoiceIntent;
+    async fn classify(&self, content: &str, context: &CommandContext) -> Vec<VoiceIntent>;
+
+    /// Interpret loosely worded arguments (`?volume a bit lower`); `None` when the classifier
+    /// cannot, or when the words are not a command.
+    async fn understand(
+        &self,
+        _content: &str,
+        _context: &CommandContext,
+    ) -> Option<Vec<VoiceIntent>> {
+        None
+    }
 }
 
 /// Tier 1 + gated Tier 2.
@@ -370,15 +409,18 @@ impl TwoTierClassifier {
 
 #[async_trait]
 impl VoiceIntentClassifier for TwoTierClassifier {
-    async fn classify(&self, content: &str) -> VoiceIntent {
-        match classify_tier1(content, &self.shutup_keywords) {
+    async fn classify(&self, content: &str, _context: &CommandContext) -> Vec<VoiceIntent> {
+        let content = super::clean_voice_text(content);
+        let content = content.as_str();
+        let intent = match classify_tier1(content, &self.shutup_keywords) {
             Tier1::Matched(intent) => intent,
             Tier1::Partial(fallback) => self.tier2(content).await.unwrap_or(fallback),
             Tier1::NoMatch => self
                 .tier2(content)
                 .await
                 .unwrap_or_else(|| VoiceIntent::Chat(content.to_string())),
-        }
+        };
+        vec![intent]
     }
 }
 
@@ -395,6 +437,7 @@ mod tests {
     fn tier1_bilingual_triggers() {
         assert_eq!(t1("shut up please"), Tier1::Matched(I::ShutUp));
         assert_eq!(t1("ole hiljaa"), Tier1::Matched(I::ShutUp));
+        assert_ne!(t1("laita musiikki vähän hiljaa"), Tier1::Matched(I::ShutUp));
         assert_eq!(t1("volume 35"), Tier1::Matched(I::Volume(35)));
         assert_eq!(t1("äänenvoimakkuus 150"), Tier1::Matched(I::Volume(100)));
         assert_eq!(t1("volume"), Tier1::Partial(I::VolumeAck));

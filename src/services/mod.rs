@@ -1,6 +1,7 @@
 //! Clients for the external services the butler talks to over HTTP. Each sits behind a trait
 //! so bot logic can be tested without any server running.
 
+pub mod decide;
 pub mod llm;
 pub mod search;
 pub mod stt;

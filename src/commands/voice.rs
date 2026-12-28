@@ -5,13 +5,16 @@ use std::sync::Arc;
 
 use tracing::{info, warn};
 
-use super::intent::VoiceIntent;
+use super::intent::{VoiceIntent, is_shut_up};
+use super::router::action_label;
 use super::{clean_voice_text, format_duration_fi, has_trigger, triggers};
 use crate::bot::Butler;
 use crate::bot::scheduler::schedule_reminder;
 use crate::music::MusicCommand;
 use crate::music::RepeatMode;
+use crate::music::track::normalize_track;
 use crate::services::search::contains_phrase;
+use crate::transport::Playback;
 
 /// Strip a leading activation keyword; returns `(rest, keyword_found)`.
 #[must_use]
@@ -28,12 +31,6 @@ pub fn strip_activation(clean_text: &str, keywords: &[String]) -> (String, bool)
         }
     }
     (clean_text.trim().to_string(), false)
-}
-
-/// Whether `content` asks the bot to stop talking.
-#[must_use]
-pub fn is_shut_up(content: &str, shutup_keywords: &[String]) -> bool {
-    shutup_keywords.iter().any(|k| contains_phrase(content, k))
 }
 
 /// Handle one transcript; `true` when it was addressed to the bot.
@@ -56,10 +53,21 @@ pub async fn handle(butler: &Arc<Butler>, user: &str, text: &str) -> bool {
         // In wake word mode the acknowledgement already played at detection.
         butler.speech.ack();
     }
-    let intent = butler.classifier.classify(&content).await;
-    info!(user, ?intent, "voice command");
-    execute(butler, user, &content, intent).await;
+    let context = butler.command_context().await;
+    let intents = butler.classifier.classify(&content, &context).await;
+    info!(user, ?intents, "voice command");
+    run(butler, user, &content, intents).await;
     true
+}
+
+/// Carry out `intents` in order, remembering the last one that changed something.
+pub async fn run(butler: &Arc<Butler>, user: &str, content: &str, intents: Vec<VoiceIntent>) {
+    for intent in intents {
+        if let Some(label) = action_label(&intent) {
+            butler.state.set_last_action(label);
+        }
+        execute(butler, user, content, intent).await;
+    }
 }
 
 async fn execute(butler: &Arc<Butler>, user: &str, content: &str, intent: VoiceIntent) {
@@ -99,11 +107,9 @@ async fn execute(butler: &Arc<Butler>, user: &str, content: &str, intent: VoiceI
         }
         VoiceIntent::MoreLike => {
             speech.confirm("MUSIC", None);
-            let desc = butler
-                .recommender
-                .history()
-                .last_played()
-                .map(|last| format!("more like {last}"))
+            let desc = current_song(butler)
+                .await
+                .map(|song| format!("more like {song}"))
                 .unwrap_or_default();
             recommend_and_play(butler, &desc).await;
         }
@@ -140,6 +146,29 @@ async fn execute(butler: &Arc<Butler>, user: &str, content: &str, intent: VoiceI
             butler
                 .music(MusicCommand::Repeat(RepeatMode::from_count(count)))
                 .await;
+        }
+        VoiceIntent::NowPlaying => match butler.transport.music_state().await {
+            Some(music) => match music.current.filter(|_| music.playback != Playback::Idle) {
+                Some(song) => speech.say(&format!("Nyt soi {song}.")),
+                None => speech.say("Nyt ei soi mikään."),
+            },
+            None => butler.music(MusicCommand::NowPlaying).await,
+        },
+        VoiceIntent::Queue => match butler.transport.music_state().await {
+            Some(music) if music.upcoming.is_empty() => speech.say("Jonossa ei ole muuta."),
+            Some(music) => speech.say(&format!("Seuraavaksi: {}.", music.upcoming.join(", "))),
+            None => butler.music(MusicCommand::Queue).await,
+        },
+        VoiceIntent::ClearQueue => {
+            butler.music(MusicCommand::Clear).await;
+            speech.say("Jono tyhjennetty.");
+        }
+        VoiceIntent::Dislike => {
+            speech.confirm("SKIP", None);
+            match dislike_current(butler).await {
+                Some(song) => speech.say(&format!("Selvä, en soita enää kappaletta {song}.")),
+                None => speech.say("Mikään ei soi juuri nyt."),
+            }
         }
         VoiceIntent::Remind { seconds, message } => {
             speech.confirm("REMIND", None);
@@ -194,6 +223,37 @@ async fn execute(butler: &Arc<Butler>, user: &str, content: &str, intent: VoiceI
             );
         }
     }
+}
+
+/// The song playing now, worded as in the play history when it came from there; the last queued
+/// song when the music bot does not tell.
+async fn current_song(butler: &Butler) -> Option<String> {
+    let history = butler.recommender.history();
+    let playing = butler
+        .transport
+        .music_state()
+        .await
+        .filter(|music| music.playback != Playback::Idle)
+        .and_then(|music| music.current);
+    let Some(playing) = playing else {
+        return history.last_played();
+    };
+    let key = normalize_track(&playing);
+    let known = history.recent(10).into_iter().find(|track| {
+        let track = normalize_track(track);
+        !track.is_empty() && contains_phrase(&key, &track)
+    });
+    Some(known.unwrap_or(playing))
+}
+
+/// Never play the current song again and skip it; returns the song.
+pub async fn dislike_current(butler: &Butler) -> Option<String> {
+    let song = current_song(butler).await?;
+    if !butler.recommender.history().dislike(&song).await {
+        return None;
+    }
+    butler.music(MusicCommand::Skip).await;
+    Some(song)
 }
 
 /// Ask the DJ for one track, announce it and queue it.

@@ -16,6 +16,7 @@ use crate::music::catalog::Catalog;
 use crate::music::history::JsonHistoryStore;
 use crate::music::recommender::{Recommender, RecommenderDeps};
 use crate::music::verifier::CatalogApi;
+use crate::services::decide::{DecisionClient, HttpDecisionClient};
 use crate::services::llm::{LlmClient, OllamaClient};
 use crate::services::search::DuckDuckGoSearcher;
 use crate::services::stt::{HttpSttClient, SttClient};
@@ -80,7 +81,16 @@ pub async fn build(config: Config, cancel: CancellationToken) -> Result<Arc<Butl
         config.search.clone(),
         config.activation_keywords.clone(),
     )?);
+    let decision: Option<Arc<dyn DecisionClient>> =
+        HttpDecisionClient::from_config(&config.decision)?.map(|c| Arc::new(c) as _);
     check_services(stt.as_ref(), tts.as_ref(), llm.as_ref()).await;
+    match &decision {
+        Some(client) => match client.health_check().await {
+            Ok(()) => info!(model = %config.decision.model, "decision model reachable"),
+            Err(err) => warn!(%err, "decision model not reachable yet"),
+        },
+        None => info!("no DECISION_API_URL; vague commands use the built-in classifier"),
+    }
 
     let rc = &config.recommender;
     let catalog = Arc::new(Catalog::load(&rc.catalog_file).await?);
@@ -113,7 +123,7 @@ pub async fn build(config: Config, cancel: CancellationToken) -> Result<Arc<Butl
         searcher,
         recommender,
         detector: wake_detector(&config).await,
-        classifier: None,
+        decision,
         chime: chime(&config).await,
     };
     Ok(Butler::new(config, deps, cancel))

@@ -3,12 +3,14 @@
 //! Nothing here is mutated at runtime: runtime-mutable settings (active TTS voice, listening
 //! toggle, dynamic system prompt, ...) live in `bot::state::BotState`.
 
+mod decision;
 mod env;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+pub use self::decision::DecisionConfig;
 use self::env::Env;
 use crate::error::{ButlerError, Result};
 
@@ -18,7 +20,7 @@ short sentences (under 35 words) unless the user explicitly asks for more detail
 markdown, bullet points, or lists.";
 
 const DEFAULT_SHUTUP: &str =
-    "shut up,shutup,be quiet,turpa kiinni,ole hiljaa,tuki turpasi,hiljaa,vaienna";
+    "shut up,shutup,be quiet,stop talking,turpa kiinni,ole hiljaa,tuki turpasi,hiljaa,vaienna";
 const DEFAULT_FAST_WAKE: &str = "Kyllä?, [naurahdus], Kuuntelen..., Niin?, Herra?, Nii";
 
 /// Spoken action confirmations (`FAST_ACTION_<CATEGORY>`), used when fast audio is enabled.
@@ -215,6 +217,7 @@ pub struct Config {
     pub fast_audio: FastAudioConfig,
     pub recommender: RecommenderConfig,
     pub voice_intent: VoiceIntentConfig,
+    pub decision: DecisionConfig,
     pub activation_keywords: Vec<String>,
     pub shutup_keywords: Vec<String>,
     pub hourly_report_enabled: bool,
@@ -374,6 +377,7 @@ impl Config {
                 llm_max_words: env.parse("VOICE_INTENT_LLM_MAX_WORDS", 8)?,
                 llm_min_confidence: env.parse("VOICE_INTENT_LLM_MIN_CONFIDENCE", 0.75)?,
             },
+            decision: DecisionConfig::from_env(&env)?,
             activation_keywords: env
                 .list("ACTIVATION_KEYWORDS", "obama,opama,opal,opa", ',')
                 .into_iter()

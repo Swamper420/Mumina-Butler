@@ -3,6 +3,7 @@
 //! wording. Everything here is pure.
 
 pub mod intent;
+pub mod router;
 pub mod text;
 pub mod voice;
 
@@ -44,6 +45,13 @@ pub mod triggers {
     pub const REMIND: &[&str] = &["remind", "muistuta"];
     pub const STATUS: &[&str] = &["status", "tilanne"];
     pub const PING: &[&str] = &["ping", "are you there", "oletko siellä", "pingaa"];
+    pub const NOW_PLAYING: &[&str] = &[
+        "now playing",
+        "whats playing",
+        "what song is this",
+        "mikä biisi tämä on",
+        "mikä soi",
+    ];
     pub const MORE_LIKE: &[&str] = &[
         "more like this",
         "similar",

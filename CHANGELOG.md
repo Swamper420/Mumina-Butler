@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.9] - 2026-12-28
+
+### Added
+- **Say it your way**: with a decision model (`DECISION_API_URL`, any OpenAI-compatible server such as llama.cpp), voice commands need no fixed wording. Hints, complaints, misheard words and several requests at once are understood in English and Finnish: "my ears hurt", "en jaksa enää tätä biisiä", "vaihda tää ja laita vähän kovempaa". The model knows the volume, the current song and the last command, so "a bit more", "too much" and "another one from this band" work too.
+- Voice commands for what is playing, what comes next, clearing the queue and disliking the current song.
+- Free text in chat: `? a bit quieter`. With a decision model, `?volume`, `?seek`, `?repeat`, `?mode` and `?remind` also accept loose wording (`?volume a bit lower`).
+- `DECISION_API_URL`, `DECISION_MODEL` and `DECISION_TIMEOUT`. `?status` shows the decision model.
+
+### Changed
+- With a decision model, a command word inside a sentence no longer triggers the command ("when does the next train leave" is a question, not a skip). Exact commands such as `skip` or `volume 40` still run instantly, and the built-in classifier takes over when the model is slow or unavailable.
+- An unknown `?` command gets a hint instead of silence.
+- "stop talking" is a default `SHUTUP_KEYWORDS` entry.
+
+### Fixed
+- Disliking, or asking for more like this, now refers to the song that is playing instead of the last one queued.
+- "laita musiikki hiljaa" is about the music volume and no longer silences the Butler.
+
+### Upgrading
+- Vague commands stay off until `DECISION_API_URL` is set. That server is then sent what people say to the Butler (except exact commands), the current song, the volume and the last command.
+
 ## [0.1.8] - 2026-12-28
 
 ### Changed

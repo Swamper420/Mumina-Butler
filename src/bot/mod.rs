@@ -23,10 +23,12 @@ use self::state::{BotState, format_uptime};
 use crate::audio::wakeword::WakeWordDetector;
 use crate::brain::Brain;
 use crate::commands::intent::{TwoTierClassifier, VoiceIntentClassifier};
+use crate::commands::router::{CommandContext, DecisionRouter};
 use crate::config::Config;
 use crate::error::Result;
 use crate::music::MusicCommand;
 use crate::music::recommender::{Recommendation, Recommender};
+use crate::services::decide::DecisionClient;
 use crate::services::llm::LlmClient;
 use crate::services::search::WebSearcher;
 use crate::services::stt::SttClient;
@@ -47,8 +49,8 @@ pub struct ButlerDeps {
     pub recommender: Arc<Recommender>,
     /// `None`: transcript `ACTIVATION_KEYWORDS` fallback mode.
     pub detector: Option<Arc<dyn WakeWordDetector>>,
-    /// `None`: the standard two-tier classifier over `llm`.
-    pub classifier: Option<Arc<dyn VoiceIntentClassifier>>,
+    /// The model that understands vague commands; `None`: only the two-tier classifier.
+    pub decision: Option<Arc<dyn DecisionClient>>,
     /// Activation chime, 48 kHz mono.
     pub chime: Option<Vec<i16>>,
 }
@@ -63,6 +65,7 @@ pub struct Butler {
     pub stt: Arc<dyn SttClient>,
     pub recommender: Arc<Recommender>,
     pub classifier: Arc<dyn VoiceIntentClassifier>,
+    decision: Option<Arc<dyn DecisionClient>>,
     pub detector: Option<Arc<dyn WakeWordDetector>>,
     /// Activation keywords (config + wake word model names), longest first.
     pub keywords: Vec<String>,
@@ -88,13 +91,19 @@ impl Butler {
             &config.llm,
             &config.mumina.username,
         ));
-        let classifier = deps.classifier.unwrap_or_else(|| {
-            Arc::new(TwoTierClassifier::new(
-                Some(deps.llm),
-                config.voice_intent.clone(),
+        let two_tier: Arc<dyn VoiceIntentClassifier> = Arc::new(TwoTierClassifier::new(
+            Some(deps.llm),
+            config.voice_intent.clone(),
+            config.shutup_keywords.clone(),
+        ));
+        let classifier = match &deps.decision {
+            Some(client) => Arc::new(DecisionRouter::new(
+                client.clone(),
+                two_tier,
                 config.shutup_keywords.clone(),
-            ))
-        });
+            )),
+            None => two_tier,
+        };
         let mut keywords: Vec<String> = config.activation_keywords.clone();
         if let Some(detector) = &deps.detector {
             for k in detector.keywords() {
@@ -114,6 +123,7 @@ impl Butler {
             stt: deps.stt,
             recommender: deps.recommender,
             classifier,
+            decision: deps.decision,
             detector: deps.detector,
             keywords,
             music_queue,
@@ -193,9 +203,22 @@ impl Butler {
 
     /// Refresh the remembered music volume from the music bot's panel (when reachable).
     pub async fn refresh_volume(&self) -> Option<u8> {
-        let volume = self.transport.music_volume().await?;
+        let volume = self.transport.music_state().await?.volume;
         self.state.set_last_volume(volume);
         Some(volume)
+    }
+
+    /// What a new command may refer to: the player's state and the last command.
+    pub async fn command_context(&self) -> CommandContext {
+        let music = self.transport.music_state().await;
+        if let Some(music) = &music {
+            self.state.set_last_volume(music.volume);
+        }
+        CommandContext {
+            volume: self.state.last_volume(),
+            music,
+            last_action: self.state.last_action(),
+        }
     }
 
     /// `!volume`, remembering it for relative changes.
@@ -242,6 +265,13 @@ impl Butler {
             (
                 "LLM",
                 ok(self.brain.llm().health_check().await, "Online", "Offline"),
+            ),
+            (
+                "Decision model",
+                match &self.decision {
+                    Some(d) => ok(d.health_check().await, "Online", "Offline"),
+                    None => "Not configured".into(),
+                },
             ),
             ("STT", ok(self.stt.health_check().await, "Ready", "Error")),
             (

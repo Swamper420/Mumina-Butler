@@ -22,7 +22,8 @@ use tracing::{debug, info, warn};
 
 use super::music_panel::{self, Candidate, Plan};
 use super::{
-    ChannelId, MuminaTransport, MusicDelivery, SessionId, TransportEvent, User, prepare_chat,
+    ChannelId, MuminaTransport, MusicDelivery, MusicState, SessionId, TransportEvent, User,
+    prepare_chat,
 };
 use crate::audio::{f32_to_i16, i16_to_f32};
 use crate::config::{MuminaConfig, redact_link};
@@ -384,11 +385,9 @@ impl MuminaTransport for NativeTransport {
         })
     }
 
-    async fn music_volume(&self) -> Option<u8> {
-        self.music_bot()
-            .await
-            .ok()
-            .map(|(_, bot)| bot.panel.volume_pct.min(100))
+    async fn music_state(&self) -> Option<MusicState> {
+        let (_, bot) = self.music_bot().await.ok()?;
+        Some(music_panel::state(&bot.panel))
     }
 
     async fn upload_attachment(&self, path: &Path, caption: &str) -> Result<()> {

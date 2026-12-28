@@ -7,7 +7,9 @@ use rand::Rng;
 use rand::distributions::Alphanumeric;
 use tracing::{info, warn};
 
-use super::voice::play_direct;
+use super::intent::VoiceIntent;
+use super::router::action_label;
+use super::voice::{self, dislike_current, play_direct};
 use super::{
     format_duration_en, is_vague_music_request, parse_recommend_args, parse_seek_arg,
     parse_text_reminder,
@@ -29,6 +31,7 @@ pub const HELP_TEXT: &str = "Available commands:\n\
 Speech: ?say <text>, ?saysave <text>, ?voice [name]\n\
 Brain: ?prompt [text|reset], ?memory, ?forget, ?undo, ?remind [in] <n> <seconds|minutes|hours> [about] <message>\n\
 Music: ?play <query|url>, ?recommend [vibe] [2-5], ?surprise, ?history, ?dislike, ?stop, ?pause, ?resume, ?skip, ?seek <1:30|+15|-10>, ?clear, ?queue, ?now, ?volume <0-100>, ?repeat <times>, ?mode <one-shot|repeat|random>\n\
+Or just say what you want, in English or Finnish: ? a bit quieter, ? vaihda biisi ja laita kovempaa\n\
 Use ?status to check system health.";
 
 /// Route one chat message.
@@ -85,6 +88,7 @@ pub async fn handle(butler: &Arc<Butler>, sender: &User, body: &str) {
                 schedule_reminder(butler, r.seconds, r.message.clone());
                 reply(format!("Reminder scheduled: I will remind you in {when} about {}.", r.message)).await;
             }
+            None if loose(butler, &sender.name, text).await => {}
             None => reply("Usage: ?remind [in] <amount> <second|minute|hour>s [about] <message>\nExample: ?remind in 10 minutes about standup".into()).await,
         },
         "?search" => search(butler, &sender.name, arg).await,
@@ -102,21 +106,16 @@ pub async fn handle(butler: &Arc<Butler>, sender: &User, body: &str) {
                 reply(format!("Recently played:\n{}", numbered(&history))).await;
             }
         }
-        "?dislike" => {
-            let history = butler.recommender.history();
-            match history.last_played() {
-                Some(last) if history.dislike(&last).await => {
-                    reply(format!("Noted, I'll avoid {last} from now on. Skipping...")).await;
-                    butler.music(MusicCommand::Skip).await;
-                }
-                _ => reply("Nothing to dislike right now.".into()).await,
-            }
-        }
+        "?dislike" => match dislike_current(butler).await {
+            Some(song) => reply(format!("Noted, I'll avoid {song} from now on. Skipping...")).await,
+            None => reply("Nothing to dislike right now.".into()).await,
+        },
         "?now" => butler.music(MusicCommand::NowPlaying).await,
         "?queue" => butler.music(MusicCommand::Queue).await,
         "?skip" => butler.music(MusicCommand::Skip).await,
         "?seek" => match parse_seek_arg(arg) {
             Some(target) => butler.music(MusicCommand::Seek(target)).await,
+            None if loose(butler, &sender.name, text).await => {}
             None => reply("Usage: ?seek <1:30 | +15 | -10>".into()).await,
         },
         "?clear" => butler.music(MusicCommand::Clear).await,
@@ -125,18 +124,68 @@ pub async fn handle(butler: &Arc<Butler>, sender: &User, body: &str) {
         "?resume" => butler.music(MusicCommand::Resume).await,
         "?volume" => match arg.parse::<i64>() {
             Ok(level) => butler.set_volume(u8::try_from(level.clamp(0, 100)).unwrap_or(100)).await,
+            Err(_) if loose(butler, &sender.name, text).await => {}
             Err(_) => reply("Usage: ?volume <0-100>".into()).await,
         },
         "?repeat" => match arg.parse::<i64>() {
             Ok(count) => butler.music(MusicCommand::Repeat(RepeatMode::from_count(count))).await,
+            Err(_) if loose(butler, &sender.name, text).await => {}
             Err(_) => reply("Usage: ?repeat <times> (0 turns repeat off)".into()).await,
         },
         "?mode" => match MusicCommand::mode(arg) {
             Some(command) => butler.music(command).await,
+            None if loose(butler, &sender.name, text).await => {}
             None => reply("Usage: ?mode <one-shot|repeat|random>".into()).await,
         },
-        _ => {}
+        _ => free_text(butler, &sender.name, text).await,
     }
+}
+
+/// `? make it quieter` / `?skpi`: anything that is not a known command is understood like speech.
+async fn free_text(butler: &Arc<Butler>, user: &str, text: &str) {
+    let words = text.trim_start_matches('?').trim();
+    if !words.chars().any(char::is_alphanumeric) {
+        return; // "??", "?!"
+    }
+    let context = butler.command_context().await;
+    let intents = butler.classifier.classify(words, &context).await;
+    let only_chat = intents.iter().all(|i| matches!(i, VoiceIntent::Chat(_)));
+    if only_chat && !text.contains(char::is_whitespace) {
+        butler
+            .send_chat("Unknown command. Try ?help, or say what you want: ? a bit quieter")
+            .await;
+        return;
+    }
+    run_and_echo(butler, user, words, intents).await;
+}
+
+/// Loosely worded arguments of a known command (`?volume a bit lower`); `false` when they make
+/// no sense either.
+async fn loose(butler: &Arc<Butler>, user: &str, text: &str) -> bool {
+    let words = text.trim_start_matches('?');
+    if !words.contains(char::is_whitespace) {
+        return false;
+    }
+    let context = butler.command_context().await;
+    match butler.classifier.understand(words, &context).await {
+        Some(intents) => {
+            run_and_echo(butler, user, words, intents).await;
+            true
+        }
+        None => false,
+    }
+}
+
+/// Carry out `intents`, telling the text user how the words were understood.
+async fn run_and_echo(butler: &Arc<Butler>, user: &str, words: &str, intents: Vec<VoiceIntent>) {
+    info!(user, ?intents, "free text command");
+    let labels: Vec<String> = intents.iter().filter_map(action_label).collect();
+    if !labels.is_empty() {
+        butler
+            .send_chat(&format!("OK: {}", labels.join(", ")))
+            .await;
+    }
+    voice::run(butler, user, words, intents).await;
 }
 
 fn numbered(items: &[String]) -> String {
