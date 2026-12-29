@@ -98,7 +98,7 @@ dependencies = [
  "nom",
  "num-traits",
  "rusticata-macros",
- "thiserror",
+ "thiserror 2.0.21",
  "time",
 ]
 
@@ -770,6 +770,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gethostname"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8"
+dependencies = [
+ "rustix",
+ "windows-link 0.2.1",
+]
+
+[[package]]
 name = "getrandom"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1158,10 +1168,10 @@ dependencies = [
  "cfg-if",
  "combine",
  "jni-macros",
- "jni-sys",
+ "jni-sys 0.4.1",
  "log",
  "simd_cesu8",
- "thiserror",
+ "thiserror 2.0.21",
  "walkdir",
  "windows-link 0.2.1",
 ]
@@ -1177,6 +1187,15 @@ dependencies = [
  "rustc_version",
  "simd_cesu8",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "jni-sys"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41a652e1f9b6e0275df1f15b32661cf0d4b78d4d87ddec5e0c3c20f097433258"
+dependencies = [
+ "jni-sys 0.4.1",
 ]
 
 [[package]]
@@ -1238,6 +1257,15 @@ checksum = "a1832accd5a4ca2795ace4d05d15c4039be15b62d3b950eff99746a990e3cc10"
 dependencies = [
  "cfg-if",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "libmimalloc-sys"
+version = "0.1.49"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a45a52f43e1c16f667ccfe4dd8c85b7f7c204fd5e3bf46c5b0db9a5c3c0b8e9"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -1322,6 +1350,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "mimalloc"
+version = "0.1.52"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d4139bb28d14ad1facf21d5eb8825051b326e172d216b39f6d31df53cc97862"
+dependencies = [
+ "libmimalloc-sys",
+]
+
+[[package]]
 name = "mime"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1356,28 +1393,30 @@ dependencies = [
 
 [[package]]
 name = "mumina-audio"
-version = "9.0.0"
-source = "git+https://github.com/Swamper420/Mumina?rev=8f0409e5ea3d403875dcef9b057645a122168d00#8f0409e5ea3d403875dcef9b057645a122168d00"
+version = "10.0.0"
+source = "git+https://github.com/Swamper420/Mumina?rev=1c80e046d37c1a8417737f41b65bc4573df62641#1c80e046d37c1a8417737f41b65bc4573df62641"
 dependencies = [
  "bytes",
  "cc",
  "hex",
  "mumina-protocol",
  "opus2",
+ "pkg-config",
  "serde",
  "serde_json",
  "sha2 0.11.3",
- "thiserror",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "mumina-bot"
-version = "9.0.0"
-source = "git+https://github.com/Swamper420/Mumina?rev=8f0409e5ea3d403875dcef9b057645a122168d00#8f0409e5ea3d403875dcef9b057645a122168d00"
+version = "10.0.0"
+source = "git+https://github.com/Swamper420/Mumina?rev=1c80e046d37c1a8417737f41b65bc4573df62641#1c80e046d37c1a8417737f41b65bc4573df62641"
 dependencies = [
  "base64 0.23.1",
  "clap",
  "hex",
+ "mimalloc",
  "mumina-audio",
  "mumina-crypto",
  "mumina-net",
@@ -1390,7 +1429,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
- "thiserror",
+ "thiserror 2.0.21",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -1398,7 +1437,7 @@ dependencies = [
 
 [[package]]
 name = "mumina-butler"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1420,7 +1459,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
- "thiserror",
+ "thiserror 2.0.21",
  "tokio",
  "tokio-util",
  "toml 0.8.23",
@@ -1433,21 +1472,21 @@ dependencies = [
 
 [[package]]
 name = "mumina-crypto"
-version = "9.0.0"
-source = "git+https://github.com/Swamper420/Mumina?rev=8f0409e5ea3d403875dcef9b057645a122168d00#8f0409e5ea3d403875dcef9b057645a122168d00"
+version = "10.0.0"
+source = "git+https://github.com/Swamper420/Mumina?rev=1c80e046d37c1a8417737f41b65bc4573df62641#1c80e046d37c1a8417737f41b65bc4573df62641"
 dependencies = [
  "chacha20poly1305",
  "ed25519-dalek",
  "hex",
  "rand 0.10.5",
  "sha2 0.11.3",
- "thiserror",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "mumina-net"
-version = "9.0.0"
-source = "git+https://github.com/Swamper420/Mumina?rev=8f0409e5ea3d403875dcef9b057645a122168d00#8f0409e5ea3d403875dcef9b057645a122168d00"
+version = "10.0.0"
+source = "git+https://github.com/Swamper420/Mumina?rev=1c80e046d37c1a8417737f41b65bc4573df62641#1c80e046d37c1a8417737f41b65bc4573df62641"
 dependencies = [
  "bytes",
  "mumina-crypto",
@@ -1456,25 +1495,25 @@ dependencies = [
  "rcgen",
  "rustls",
  "serde",
- "thiserror",
+ "thiserror 2.0.21",
  "tokio",
 ]
 
 [[package]]
 name = "mumina-protocol"
-version = "9.0.0"
-source = "git+https://github.com/Swamper420/Mumina?rev=8f0409e5ea3d403875dcef9b057645a122168d00#8f0409e5ea3d403875dcef9b057645a122168d00"
+version = "10.0.0"
+source = "git+https://github.com/Swamper420/Mumina?rev=1c80e046d37c1a8417737f41b65bc4573df62641#1c80e046d37c1a8417737f41b65bc4573df62641"
 dependencies = [
  "bytes",
  "ciborium",
  "serde",
- "thiserror",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "mumina-session"
-version = "9.0.0"
-source = "git+https://github.com/Swamper420/Mumina?rev=8f0409e5ea3d403875dcef9b057645a122168d00#8f0409e5ea3d403875dcef9b057645a122168d00"
+version = "10.0.0"
+source = "git+https://github.com/Swamper420/Mumina?rev=1c80e046d37c1a8417737f41b65bc4573df62641#1c80e046d37c1a8417737f41b65bc4573df62641"
 dependencies = [
  "bytes",
  "mumina-crypto",
@@ -1483,7 +1522,8 @@ dependencies = [
  "rustls",
  "serde",
  "sha2 0.11.3",
- "thiserror",
+ "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
@@ -1491,19 +1531,22 @@ dependencies = [
 
 [[package]]
 name = "mumina-video"
-version = "9.0.0"
-source = "git+https://github.com/Swamper420/Mumina?rev=8f0409e5ea3d403875dcef9b057645a122168d00#8f0409e5ea3d403875dcef9b057645a122168d00"
+version = "10.0.0"
+source = "git+https://github.com/Swamper420/Mumina?rev=1c80e046d37c1a8417737f41b65bc4573df62641#1c80e046d37c1a8417737f41b65bc4573df62641"
 dependencies = [
  "bytes",
  "cc",
  "dbus",
  "libc",
  "mumina-protocol",
+ "ndk",
+ "ndk-sys",
  "pkg-config",
  "serde",
- "thiserror",
+ "thiserror 2.0.21",
  "tracing",
- "x11-dl",
+ "x11rb",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -1519,6 +1562,29 @@ dependencies = [
  "portable-atomic",
  "portable-atomic-util",
  "rawpointer",
+]
+
+[[package]]
+name = "ndk"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3f42e7bbe13d351b6bead8286a43aac9534b82bd3cc43e47037f012ebfd62d4"
+dependencies = [
+ "bitflags",
+ "jni-sys 0.3.1",
+ "log",
+ "ndk-sys",
+ "num_enum",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "ndk-sys"
+version = "0.6.0+11769913"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873"
+dependencies = [
+ "jni-sys 0.3.1",
 ]
 
 [[package]]
@@ -1591,6 +1657,28 @@ checksum = "91df4bbde75afed763b708b7eee1e8e7651e02d97f6d5dd763e89367e957b23b"
 dependencies = [
  "hermit-abi",
  "libc",
+]
+
+[[package]]
+name = "num_enum"
+version = "0.7.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3366ff2f9d8e9a371fafcbf03e1b747312f1f0cbdb188bfab2dd17e97f825a24"
+dependencies = [
+ "num_enum_derive",
+ "rustversion",
+]
+
+[[package]]
+name = "num_enum_derive"
+version = "0.7.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b91242475ccaa0ffebbaf838d3d463cb942504f3300d4db21288b8b9adefea68"
+dependencies = [
+ "proc-macro-crate",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1749,6 +1837,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "proc-macro-crate"
+version = "3.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e67ba7e9b2b56446f1d419b1d807906278ffa1a658a8a5d8a39dcb1f5a78614f"
+dependencies = [
+ "toml_edit 0.25.22+spec-1.1.0",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1771,7 +1868,7 @@ dependencies = [
  "rustc-hash",
  "rustls",
  "socket2",
- "thiserror",
+ "thiserror 2.0.21",
  "tokio",
  "tracing",
  "web-time",
@@ -1793,7 +1890,7 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "slab",
- "thiserror",
+ "thiserror 2.0.21",
  "tinyvec",
  "tracing",
  "web-time",
@@ -2003,7 +2100,7 @@ version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
 dependencies = [
- "thiserror",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -2455,11 +2552,31 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
+version = "1.0.69"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52"
+dependencies = [
+ "thiserror-impl 1.0.69",
+]
+
+[[package]]
+name = "thiserror"
 version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
 dependencies = [
- "thiserror-impl",
+ "thiserror-impl 2.0.21",
+]
+
+[[package]]
+name = "thiserror-impl"
+version = "1.0.69"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4fee6c4efc90059e10f81e6d42c60a18f76588c3d74cb83a0b242a2b6c7504c1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -2590,7 +2707,7 @@ dependencies = [
  "serde",
  "serde_spanned 0.6.9",
  "toml_datetime 0.6.11",
- "toml_edit",
+ "toml_edit 0.22.27",
 ]
 
 [[package]]
@@ -2638,6 +2755,18 @@ dependencies = [
  "toml_datetime 0.6.11",
  "toml_write",
  "winnow 0.7.15",
+]
+
+[[package]]
+name = "toml_edit"
+version = "0.25.22+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b9e2f174230a9e221833335599d494f42b5888d57ba05bad4ea1eea52708a79"
+dependencies = [
+ "indexmap",
+ "toml_datetime 1.1.3+spec-1.1.0",
+ "toml_parser",
+ "winnow 1.0.5",
 ]
 
 [[package]]
@@ -3168,6 +3297,9 @@ name = "winnow"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "wiremock"
@@ -3199,15 +3331,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
-name = "x11-dl"
-version = "2.21.0"
+name = "x11rb"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38735924fedd5314a6e548792904ed8c6de6636285cb9fec04d5b1db85c1516f"
+checksum = "5a8885a854a8bfdf87a301e53e41b17c5f8f33639903131338b997b1eb614f44"
 dependencies = [
- "libc",
- "once_cell",
- "pkg-config",
+ "gethostname",
+ "rustix",
+ "x11rb-protocol",
 ]
+
+[[package]]
+name = "x11rb-protocol"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "acf4d1bc32aa46eec18caa634ec3cf4c05bfa151f12b93b510b15190f69a1ca8"
 
 [[package]]
 name = "x509-parser"
@@ -3223,7 +3361,7 @@ dependencies = [
  "oid-registry",
  "ring",
  "rusticata-macros",
- "thiserror",
+ "thiserror 2.0.21",
  "time",
 ]
 
@@ -3345,3 +3483,18 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zune-core"
+version = "0.5.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a0c9618cb48dd637f299644aee840956c4e0a4c758e53740bed4f0a780c595a"
+
+[[package]]
+name = "zune-jpeg"
+version = "0.5.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e39092388c778273591853da532df6a144145767ed5e4f7ab7c909e1bd59ca15"
+dependencies = [
+ "zune-core",
+]

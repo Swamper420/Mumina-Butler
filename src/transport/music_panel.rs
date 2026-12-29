@@ -7,8 +7,8 @@ use std::fmt::Write as _;
 use std::time::Duration;
 
 use mumina_protocol::{
-    MusicLibrarySort, MusicPanel, MusicPlacement, MusicRepeat, MusicRequest, MusicSource,
-    MusicStatus, MusicTrack,
+    MusicClear, MusicLibrarySort, MusicPanel, MusicPlacement, MusicRepeat, MusicRequest,
+    MusicSource, MusicStatus, MusicTrack,
 };
 
 use super::{ChannelId, MusicState, Playback, SessionId};
@@ -69,24 +69,22 @@ pub fn plan(command: &MusicCommand, panel: &MusicPanel, elapsed: Duration) -> Pl
         request,
         slow: false,
     };
-    let enqueue = |source| Plan::Request {
-        request: MusicRequest::Enqueue {
-            source,
-            placement: MusicPlacement::End,
-        },
+    let slow = |source| Plan::Request {
+        request: enqueue(source),
         slow: true,
     };
     match command {
-        MusicCommand::Search(query) => enqueue(MusicSource::Search {
+        MusicCommand::Search(query) => slow(MusicSource::Search {
             query: query.clone(),
         }),
-        MusicCommand::Url(url) => enqueue(MusicSource::Link { url: url.clone() }),
+        MusicCommand::Url(url) => slow(MusicSource::Link { url: url.clone() }),
         MusicCommand::Local(name) => Plan::Local(name.clone()),
         MusicCommand::Resume => quick(MusicRequest::Resume),
         MusicCommand::Pause => quick(MusicRequest::Pause),
         MusicCommand::Stop => quick(MusicRequest::Stop),
         MusicCommand::Skip => quick(MusicRequest::Next),
         MusicCommand::Clear => quick(MusicRequest::ClearQueue {
+            scope: MusicClear::All,
             revision: panel.queue_revision,
         }),
         MusicCommand::Volume(pct) => quick(MusicRequest::SetVolume {
@@ -128,9 +126,17 @@ pub fn library_lookup(query: &str) -> MusicRequest {
 /// Queue library song `track_id` at the end.
 #[must_use]
 pub fn enqueue_library(track_id: i64) -> MusicRequest {
+    enqueue(MusicSource::Library { track_id })
+}
+
+/// Queue `source` at the end. Songs that are already coming up are added again without asking:
+/// a spoken request has nobody at a dialog to answer `MusicResponse::Duplicates`.
+fn enqueue(source: MusicSource) -> MusicRequest {
     MusicRequest::Enqueue {
-        source: MusicSource::Library { track_id },
+        sources: vec![source],
         placement: MusicPlacement::End,
+        shuffle: false,
+        ask_duplicates: false,
     }
 }
 
@@ -305,10 +311,12 @@ mod tests {
             plan(&MusicCommand::Search("toto africa".into()), &p, z),
             Plan::Request {
                 request: MusicRequest::Enqueue {
-                    source: MusicSource::Search {
+                    sources: vec![MusicSource::Search {
                         query: "toto africa".into()
-                    },
+                    }],
                     placement: MusicPlacement::End,
+                    shuffle: false,
+                    ask_duplicates: false,
                 },
                 slow: true,
             }
@@ -320,10 +328,12 @@ mod tests {
                 z
             )),
             MusicRequest::Enqueue {
-                source: MusicSource::Link {
+                sources: vec![MusicSource::Link {
                     url: "https://x.org/a.mp3".into()
-                },
+                }],
                 placement: MusicPlacement::End,
+                shuffle: false,
+                ask_duplicates: false,
             }
         );
         let cases = [
@@ -333,7 +343,10 @@ mod tests {
             (MusicCommand::Skip, MusicRequest::Next),
             (
                 MusicCommand::Clear,
-                MusicRequest::ClearQueue { revision: 7 },
+                MusicRequest::ClearQueue {
+                    scope: MusicClear::All,
+                    revision: 7,
+                },
             ),
             (MusicCommand::Shuffle, MusicRequest::Shuffle),
             (
@@ -441,7 +454,10 @@ mod tests {
 
     #[test]
     fn only_queue_edits_are_revision_bound() {
-        assert!(is_revision_bound(&MusicRequest::ClearQueue { revision: 1 }));
+        assert!(is_revision_bound(&MusicRequest::ClearQueue {
+            scope: MusicClear::All,
+            revision: 1
+        }));
         assert!(is_revision_bound(&MusicRequest::RemoveQueued {
             entry_ids: vec![1],
             revision: 1

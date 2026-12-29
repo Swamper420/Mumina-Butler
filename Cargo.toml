@@ -1,9 +1,9 @@
 [package]
 name = "mumina-butler"
-version = "0.1.9"
+version = "0.1.10"
 description = "Voice-activated AI butler for Mumina: wake word, speech-to-text, LLM chat, TTS and an LLM DJ."
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.91"
 license = "MIT OR Apache-2.0"
 publish = false
 
@@ -13,13 +13,13 @@ default = []
 test-utils = []
 
 [dependencies]
-# Native Mumina client, embedded in-process. Pinned to the v9.0.0 release commit (protocol v9).
-mumina-bot = { git = "https://github.com/Swamper420/Mumina", rev = "8f0409e5ea3d403875dcef9b057645a122168d00" }
+# Native Mumina client, embedded in-process. Pinned to the v10.0.0 release commit (protocol v10).
+mumina-bot = { git = "https://github.com/Swamper420/Mumina", rev = "1c80e046d37c1a8417737f41b65bc4573df62641" }
 # `ClientError` (fatal vs transient connect failures) and the bot panel stream used to send
 # music commands to `mumina-music-bot` without posting them in chat.
-mumina-session = { git = "https://github.com/Swamper420/Mumina", rev = "8f0409e5ea3d403875dcef9b057645a122168d00" }
+mumina-session = { git = "https://github.com/Swamper420/Mumina", rev = "1c80e046d37c1a8417737f41b65bc4573df62641" }
 # Typed music-bot panel requests (`MusicRequest`, `MusicPanel`).
-mumina-protocol = { git = "https://github.com/Swamper420/Mumina", rev = "8f0409e5ea3d403875dcef9b057645a122168d00" }
+mumina-protocol = { git = "https://github.com/Swamper420/Mumina", rev = "1c80e046d37c1a8417737f41b65bc4573df62641" }
 
 anyhow = "1"
 async-trait = "0.1"

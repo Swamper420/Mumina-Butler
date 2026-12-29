@@ -559,8 +559,8 @@ mod tests {
             auth_error(AuthErrorCode::InvalidInvite),
             auth_error(AuthErrorCode::AccountDisabled),
             BotError::Client(ClientError::ProtocolMismatch {
-                server: 8,
-                client: 9,
+                server: 9,
+                client: 10,
             }),
             BotError::Config("no channel named 'x'".into()),
         ];

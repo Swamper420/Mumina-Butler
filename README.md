@@ -24,14 +24,14 @@ ONNX Runtime, without any helper process.
 
 ## Requirements
 
-- Rust 1.90 or newer (`cargo`)
+- Rust 1.91 or newer (`cargo`)
 - [ONNX Runtime](https://onnxruntime.ai) shared library (`libonnxruntime.so`) for the wake word.
   On Arch: `pacman -S onnxruntime`; elsewhere point `ONNXRUNTIME_LIB_PATH` at the library. Without
   it the bot still runs, in activation-keyword mode.
-- A Mumina server v9.0 or newer (wire protocol v9) with bots allowed (`allow_bots = true`, the
+- A Mumina server v10.0 or newer (wire protocol v10) with bots allowed (`allow_bots = true`, the
   default). Older servers refuse the connection with a protocol mismatch (exit code 2).
 - Ollama, an STT server and a TTS server reachable over HTTP
-- Optional: `mumina-music-bot` (Mumina v9.0 or newer) on the same server
+- Optional: `mumina-music-bot` (Mumina v10.0 or newer) on the same server
   for music; `ffmpeg` only if
   `TTS_RESPONSE_FORMAT` is not `wav`
 
@@ -46,7 +46,7 @@ cargo build --release
 
 ### Joining a server
 
-Mumina v9 has no server password: a new Butler joins with a **bot invite**. Make one on the server
+Mumina has no server password: a new Butler joins with a **bot invite**. Make one on the server
 and set the printed link as `MUMINA_BOT_INVITE`:
 
 ```bash
@@ -58,6 +58,9 @@ used once, to create the Butler's account. After that the Butler signs in with i
 `data/mumina/identity.key`. Keep that file: without it the Butler needs a new invite. If you remove
 the invite from `.env` afterwards, set `MUMINA_SERVER` to the server's address; the certificate pin
 is saved in `data/mumina/known_servers.txt`.
+
+**Upgrading from Mumina v9:** update the server, the music bot and the Butler together. Nothing in
+`.env` changes, and the Butler keeps its account.
 
 **Upgrading from Mumina v8:** the server turns every known identity into an account, so a Butler
 that keeps its `data/mumina/` needs no invite. Keep `MUMINA_SERVER` as it is and remove

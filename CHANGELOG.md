@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.10] - 2026-12-30
+
+### Changed
+- **Mumina protocol v10**: Bumped the pinned `mumina-bot` / `mumina-session` / `mumina-protocol` revision to the Mumina v10.0.0 release (wire protocol v10). Protocol v10 is not backward compatible: the Butler now needs a Mumina v10.0+ server (and a v10 `mumina-music-bot` for chat-free music control), and a v9 server is refused with a protocol mismatch (fatal, exit code 2).
+- Voice uses its own connection to the server and carries redundant audio, so lost packets cut fewer words out of what the Butler hears and says. This comes with `mumina-bot`; if that connection fails, voice falls back to the main one.
+- Queueing a song waits up to 330 seconds for the music bot instead of 120, because v10 music bots add playlist links whole instead of stopping at 100 songs.
+- Building needs Rust 1.91 or newer.
+
+### Upgrading
+- Upgrade the server, the music bot and the Butler together. No settings change, and the Butler keeps its account as long as it keeps `data/mumina/identity.key`.
+
 ## [0.1.9] - 2026-12-28
 
 ### Added

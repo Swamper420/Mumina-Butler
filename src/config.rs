@@ -241,7 +241,7 @@ impl Config {
         let env = Env { lookup: &lookup };
         if env.optional("MUMINA_PASSWORD").is_some() {
             tracing::warn!(
-                "MUMINA_PASSWORD is ignored: Mumina v9 has no server password; a new bot joins \
+                "MUMINA_PASSWORD is ignored: Mumina has no server password; a new bot joins \
                  with MUMINA_BOT_INVITE"
             );
         }
